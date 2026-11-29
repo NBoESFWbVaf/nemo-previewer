@@ -714,6 +714,26 @@ F12 (0.12.0): write the settings to CONF_FILE immediately (creating the director
 F12 (0.12.0): apply the loaded configuration to the panel. Called by the entry point AFTER the show_all of the injection – otherwise a requested invisibility would be overridden immediately at startup. New start settings dock here.
 ```
 
+### PAN-MAXW-1 – Docstring: \_apply\_max\_width (F94)
+
+- **Module:** previewer\_panel.py
+- **Location:** `PreviewPanel._apply\_max\_width` (method)
+- **Reason:** F94 – the configured maximum preview width, enforced live.
+
+```text
+F94 (1.23.0, user wish "I want to be able to set the maximum width of the preview"): caps the preview column at _conf_preview_max_width (config key preview_max_width, px, 0-8000, 0 = unlimited default). The method early-outs on no maximum or a column within the cap; otherwise it sets the host paned position so the column (plus an open aux column, F66 rule) is exactly the maximum wide – the divider simply cannot drag it wider. Called on EVERY content size-allocate (from _on_content_size_allocate, so drags, window resizes and first show all clamp) and directly from the settings handler when the value changes. The aux_outer_hold flag skips the 1.2.4 outer hook during our own move; a dbg line logs each clamp.
+```
+
+### PAN-MAXW-2 – Docstring: \_on\_max\_width\_clicked (F95)
+
+- **Module:** previewer\_panel.py
+- **Location:** `PreviewPanel._on\_max\_width\_clicked` (method)
+- **Reason:** F95 – the header arrow button that snaps the column to the configured maximum width.
+
+```text
+F95 (1.23.0, user wish "a left arrow on the left side of the header that sets the column to the configured maximum width on click"): the button sits pack_start LEFTMOST in the panel header (go-previous-symbolic, fallback go-previous, relief off). The handler sets the paned position so the preview column is exactly _conf_preview_max_width wide (aux column width preserved, aux_outer_hold guards the move, dbg logs the snap); with 0 (no maximum) it stays a deliberate no-op with a dbg line.
+```
+
 ### PAN-DOC-30 – Docstring: \_apply\_panel\_width\_live
 
 - **Module:** previewer\_panel.py
@@ -1539,6 +1559,16 @@ F12 part 3 (0.27.0): maximum page count (1–999) – save immediately and apply
 
 ```text
 F92 (1.21.0, user wish): the changed handler of the "Dark mode for documents" combo in the Documents section – it accepts only auto/always/never (anything else is ignored), stores the value on the toolbar (the panel reads it from the config), persists immediately via _config_save() and calls _rerender_docs(), so an open PDF/Office preview switches on the spot.
+```
+
+### TB-DOC-25 – Docstring: \_on\_max\_width\_changed (F94)
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._on\_max\_width\_changed` (method)
+- **Reason:** F94 – the "Maximum preview width (px)" spin in Settings → General.
+
+```text
+F94 (1.23.0, user wish): the spin binds preview_max_width (0-8000 px, default 0 = no limit, step 10); the changed handler clamps the value, persists immediately via _config_save() and clamps the live column right away via _apply_max_width(). The tooltip explains the 0-means-unlimited rule and the header arrow button (→ REF PAN-MAXW-2).
 ```
 
 ### TB-DOC-14 – Docstring: \_rerender\_docs
