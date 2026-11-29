@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.19.4
+previewer_toolbar.py – Version 1.20.0
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -136,9 +136,20 @@ class PreviewToolbarMixin:
         self._open_aux("settings", _("Nemo-Previewer – Settings"), box,
                        trigger=self._btn_settings)
 
+    # → REF TB-FRAME-1
+    def _settings_frame(self, title):
+        # F91: uniform settings fieldset - bold label; the 8 px
+        # padding belongs on the inner box, never on the frame.
+        frame = Gtk.Frame(label=_(title))
+        lw = frame.get_label_widget()
+        if lw is not None:
+            lw.set_markup("<b>" + GLib.markup_escape_text(
+                _(title)) + "</b>")
+        return frame
+
     # → REF TB-DOC-4
     def _settings_frame_general(self):
-        frame = Gtk.Frame(label=_("General"))
+        frame = self._settings_frame("General")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -238,7 +249,7 @@ class PreviewToolbarMixin:
 
     # → REF TB-DOC-5
     def _settings_frame_text(self):
-        frame = Gtk.Frame(label=_("Text files"))
+        frame = self._settings_frame("Text files")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -352,7 +363,7 @@ class PreviewToolbarMixin:
 
     # → REF TB-DOC-6
     def _settings_frame_docs(self):
-        frame = Gtk.Frame(label=_("Documents (PDF and Office)"))
+        frame = self._settings_frame("Documents (PDF and Office)")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -389,10 +400,10 @@ class PreviewToolbarMixin:
 
     # → REF TB-DOC-7
     def _settings_frame_fonts(self):
-        frame = Gtk.Frame(label=_("Fonts"))
-        frame.set_border_width(8)
+        frame = self._settings_frame("Fonts")
         frow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
                        spacing=8)
+        frow.set_border_width(8)
         frame.add(frow)
         flabel = Gtk.Label(label=_("Waterfall sample text"))
         flabel.set_halign(Gtk.Align.START)
@@ -409,10 +420,10 @@ class PreviewToolbarMixin:
 
     # → REF TB-ARCHIVE-2
     def _settings_frame_archive(self):
-        frame = Gtk.Frame(label=_("Archive"))
-        frame.set_border_width(8)
+        frame = self._settings_frame("Archive")
         frow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
                        spacing=8)
+        frow.set_border_width(8)
         frame.add(frow)
         alabel = Gtk.Label(label=_("Archive folder"))
         alabel.set_halign(Gtk.Align.START)
@@ -823,7 +834,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.19.4"
+PREVIEWER_VERSION = "1.20.0"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)
