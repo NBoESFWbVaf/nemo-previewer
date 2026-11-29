@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_panel.py – Version 1.21.1
+previewer_panel.py – Version 1.22.0
 
 Panel core: file-type dispatch, preview widgets and configuration;
 inherits the toolbar and renderer mixins and paints the panel
@@ -393,17 +393,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         btn_width.connect("clicked", self._on_reset_width_clicked)
         header.pack_end(btn_width, False, False, 0)
 
-        # Open button (F40: system run icon). The hide button moved
-        # to Nemo's title bar as the preview toggle (→ REF ENT-TOGGLE-1).
-        btn_open = Gtk.Button.new_from_icon_name(
-            pick_icon(("document-edit-symbolic", "document-edit",
-                       "edit-symbolic", "text-editor-symbolic"),
-                      "document-open-symbolic"),
-            Gtk.IconSize.BUTTON)
-        btn_open.set_tooltip_text(_("Open with the default application"))
-        btn_open.set_relief(Gtk.ReliefStyle.NONE)
-        btn_open.connect("clicked", self._on_open_clicked)
-        header.pack_end(btn_open, False, False, 0)
+        # The open button moved to the bottom toolbar (1.22.0, F93:
+        # leftmost position there). The hide button stays in Nemo's
+        # title bar as the preview toggle (→ REF ENT-TOGGLE-1).
 
         self.pack_start(header, False, False, 0)
         self._separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
@@ -2063,7 +2055,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/_update_rec_dot: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.21.1"
+PREVIEWER_VERSION = "1.22.0"
 dbg("previewer_panel %s loaded (F28/F29/F31 core: dispatch, helpers, "
     "config; renderers and toolbar as mixins)"
     % PREVIEWER_VERSION)

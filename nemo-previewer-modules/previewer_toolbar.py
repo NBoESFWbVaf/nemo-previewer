@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.21.1
+previewer_toolbar.py – Version 1.22.0
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -11,6 +11,7 @@ Ctrl+Alt+P shortcut and all preference widgets.
 import sys
 import os
 import shutil
+import shlex
 import stat
 
 import gi
@@ -53,8 +54,45 @@ class PreviewToolbarMixin:
             orientation=Gtk.Orientation.HORIZONTAL)
         self.pack_start(self._toolbar_sep, False, False, 0)
         self._toolbar = Gtk.ActionBar()
-        # F74 (x-bit): owner execute-bit toggle at the LEFT end;
-        # visibility and red state live in _update_xbit_button.
+        # F93 (1.22.0): the open button moved from the panel header
+        # into the bottom toolbar – LEFTMOST position (user wish);
+        # same icon, tooltip and handler as before.
+        self._btn_open = Gtk.Button.new_from_icon_name(
+            pick_icon(("document-edit-symbolic", "document-edit",
+                       "edit-symbolic", "text-editor-symbolic"),
+                      "document-open-symbolic"),
+            Gtk.IconSize.BUTTON)
+        self._btn_open.set_tooltip_text(
+            _("Open with the default application"))
+        self._btn_open.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_open.connect("clicked", self._on_open_clicked)
+        self._toolbar.pack_start(self._btn_open)
+        # F93: two run buttons for executable files – terminal run
+        # (window stays open) and direct start; visibility lives in
+        # _update_run_buttons (refreshed with the x-bit machinery).
+        self._btn_run_term = Gtk.Button.new_from_icon_name(
+            pick_icon(("utilities-terminal-symbolic",
+                       "utilities-terminal"), "utilities-terminal"),
+            Gtk.IconSize.BUTTON)
+        self._btn_run_term.set_tooltip_text(_(
+            "Run in a terminal window (stays open after exit)"))
+        self._btn_run_term.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_run_term.set_no_show_all(True)
+        self._btn_run_term.connect(
+            "clicked", self._on_run_terminal_clicked)
+        self._toolbar.pack_start(self._btn_run_term)
+        self._btn_run = Gtk.Button.new_from_icon_name(
+            pick_icon(("media-playback-start-symbolic",
+                       "media-playback-start"),
+                      "media-playback-start"),
+            Gtk.IconSize.BUTTON)
+        self._btn_run.set_tooltip_text(_("Run the program"))
+        self._btn_run.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_run.set_no_show_all(True)
+        self._btn_run.connect("clicked", self._on_run_clicked)
+        self._toolbar.pack_start(self._btn_run)
+        # F74 (x-bit): owner execute-bit toggle right of the run
+        # buttons; visibility and red state live in _update_xbit_button.
         self._btn_xbit = Gtk.Button.new_from_icon_name(
             pick_icon(("gtk-execute", "system-run-symbolic",
                        "system-run"), "system-run"),
@@ -724,6 +762,10 @@ class PreviewToolbarMixin:
             ctx.remove_class("pvw-xbit-set")
             self._btn_xbit.set_tooltip_text(_(
                 "Make the file executable"))
+        # F93: the run buttons share the same visibility domain and
+        # the same file monitor – this keeps them in sync on every
+        # render, chmod and toggle as well.
+        self._update_run_buttons()
 
     # → REF TB-DOC-22
     def _xbit_watch(self, path):
@@ -747,6 +789,92 @@ class PreviewToolbarMixin:
         # F74: inotify IN_ATTRIB path (permissions dialog) – the
         # refresh recreates the monitor safely inside its callback.
         self._update_xbit_button()
+
+    # → REF TB-RUN-3
+    def _update_run_buttons(self):
+        # F93: the two run buttons are visible exactly when a single
+        # executable file is previewed (ELF/shebang + execute bit).
+        on = False
+        try:
+            path = self._path
+            if (path and len(self._names) == 1
+                    and self._xbit_candidate(path)):
+                on = bool(os.stat(path).st_mode & 0o111)
+        except Exception as e:
+            dbg("toolbar/_update_run_buttons: suppressed: %s" % e)
+        if on:
+            self._btn_run_term.show()
+            self._btn_run.show()
+        else:
+            self._btn_run_term.hide()
+            self._btn_run.hide()
+
+    # → REF TB-RUN-1
+    def _on_run_terminal_clicked(self, button):
+        # F93: run the program in a terminal window that stays open:
+        # a trailing "read" waits for Enter after the program ends.
+        path = self._path
+        if not path or not os.path.isfile(path):
+            return
+        cwd = os.path.dirname(path) or "."
+        script = ("cd " + shlex.quote(cwd) + " || exit 1\n"
+                  + shlex.quote(path) + "\n"
+                  + "s=$?\n"
+                  + "echo\n"
+                  + "echo \"Exit status: $s\"\n"
+                  + "echo \"Press Enter to close ...\"\n"
+                  + "read _\n")
+        argv = None
+        term = ""
+        for term, arg in (("x-terminal-emulator", "-e"),
+                          ("gnome-terminal", "--"),
+                          ("mate-terminal", "-e"),
+                          ("xfce4-terminal", "-x"),
+                          ("konsole", "-e"),
+                          ("xterm", "-e"),
+                          ("tilix", "-e")):
+            exe = shutil.which(term)
+            if exe:
+                argv = [exe, arg, "/bin/bash", "-c", script]
+                break
+        if argv is None:
+            dbg("toolbar/run_terminal: no terminal emulator found")
+            return
+        try:
+            pid = GLib.spawn_async(
+                argv,
+                flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD
+                | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                | GLib.SpawnFlags.STDERR_TO_DEV_NULL)[0]
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid,
+                                 lambda *a: None)
+            dbg("toolbar/run_terminal: %s via %s (pid %s)"
+                % (os.path.basename(path), term, pid))
+        except Exception as e:
+            dbg("toolbar/_on_run_terminal_clicked: suppressed: %s" % e)
+
+    # → REF TB-RUN-2
+    def _on_run_clicked(self, button):
+        # F93: start the program directly (detached, no terminal);
+        # bash cd+exec keeps the file folder as working directory.
+        path = self._path
+        if not path or not os.path.isfile(path):
+            return
+        cwd = os.path.dirname(path) or "."
+        try:
+            pid = GLib.spawn_async(
+                ["/bin/bash", "-c",
+                 "cd " + shlex.quote(cwd) + " && exec "
+                 + shlex.quote(path)],
+                flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD
+                | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                | GLib.SpawnFlags.STDERR_TO_DEV_NULL)[0]
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid,
+                                 lambda *a: None)
+            dbg("toolbar/run: %s (pid %s)"
+                % (os.path.basename(path), pid))
+        except Exception as e:
+            dbg("toolbar/_on_run_clicked: suppressed: %s" % e)
 
     # → REF TB-PRINT-1
     def _on_print_clicked(self, button):
@@ -863,7 +991,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.21.1"
+PREVIEWER_VERSION = "1.22.0"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)
