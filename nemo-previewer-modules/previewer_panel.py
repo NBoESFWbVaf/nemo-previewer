@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_panel.py – Version 1.22.0
+previewer_panel.py – Version 1.23.0
 
 Panel core: file-type dispatch, preview widgets and configuration;
 inherits the toolbar and renderer mixins and paints the panel
@@ -314,6 +314,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # spin button is the only place that changes it – manual
         # divider drags still win for the session (1.2.1).
         self._conf_aux_width = 520
+        # F94: maximum preview width (px) – the divider cannot drag
+        # the column past it; 0 keeps the column unlimited.
+        self._conf_preview_max_width = 0
         # F12 part 3: marker – is the CURRENT preview a PDF/office
         # page view? Cap changes then apply immediately.
         self._last_docview = False
@@ -362,6 +365,18 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
 
         # F65: red recording dot – visible exactly while debug
         # logging is active (live).
+        # F95: snap button – jumps the preview column to the
+        # configured maximum width (0 = no maximum, then no-op);
+        # LEFTMOST position in the header (user wish).
+        btn_maxw = Gtk.Button.new_from_icon_name(
+            pick_icon(("go-previous-symbolic", "go-previous"),
+                      "go-previous"),
+            Gtk.IconSize.BUTTON)
+        btn_maxw.set_tooltip_text(
+            _("Set the column to the maximum width"))
+        btn_maxw.set_relief(Gtk.ReliefStyle.NONE)
+        btn_maxw.connect("clicked", self._on_max_width_clicked)
+        header.pack_start(btn_maxw, False, False, 0)
         self._rec_dot = Gtk.Image.new_from_icon_name(
             pick_icon(("media-record-symbolic",), "media-record"),
             Gtk.IconSize.BUTTON)
@@ -393,7 +408,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         btn_width.connect("clicked", self._on_reset_width_clicked)
         header.pack_end(btn_width, False, False, 0)
 
-        # The open button moved to the bottom toolbar (1.22.0, F93:
+        # The open button moved to the bottom toolbar (1.23.0, F93:
         # leftmost position there). The hide button stays in Nemo's
         # title bar as the preview toggle (→ REF ENT-TOGGLE-1).
 
@@ -949,6 +964,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         try:
             width = allocation.width
             height = allocation.height
+            # F94: the divider cannot drag the column past the
+            # configured maximum (checked on every allocation).
+            self._apply_max_width()
             # 0.17.0: height changes (window resize) also trigger a
             # live adjustment – the height cap follows the column.
             if (height > 100
@@ -1897,6 +1915,13 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                     self._conf_aux_width = int(w)
             except Exception as e:
                 dbg("panel/_config_load: suppressed: %s" % e)
+            # F94: maximum preview width (px, 0 = unlimited).
+            try:
+                w = kf.get_integer("previewer", "preview_max_width")
+                if 0 <= w <= 8000:
+                    self._conf_preview_max_width = int(w)
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
             # F87: Mermaid opt-in for the Markdown preview.
             try:
                 self._conf_mermaid_render = kf.get_boolean(
@@ -1979,6 +2004,10 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             # F90: persist the secondary column default width.
             kf.set_integer("previewer", "aux_width",
                            int(getattr(self, "_conf_aux_width", 520)))
+            # F94: persist the maximum preview width (0 = unlimited).
+            kf.set_integer("previewer", "preview_max_width",
+                           int(getattr(self,
+                                       "_conf_preview_max_width", 0)))
             kf.set_boolean("previewer", "mermaid_render",
                            self._conf_mermaid_render)
             kf.set_boolean("previewer", "mathjax_render",
@@ -1999,6 +2028,54 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             self._aux_shell.hide()
             dbg("Start setting: preview column stays hidden "
                 "at start")
+
+    # → REF PAN-MAXW-1
+    def _apply_max_width(self):
+        # F94: cap the preview column at the configured maximum –
+        # the divider simply cannot drag it wider; 0 = unlimited.
+        try:
+            mx = int(getattr(self, "_conf_preview_max_width", 0))
+            if mx <= 0:
+                return
+            parent = self._host_paned()
+            if parent is None:
+                return
+            cur = parent.get_allocated_width() - parent.get_position()
+            if cur <= mx:
+                return
+            # F66: an open aux column keeps its width; the outer
+            # hook skips our own move (1.2.4).
+            right = mx + getattr(self, "_aux_width", 0)
+            old_pos = parent.get_position()
+            self._aux_outer_hold = True
+            parent.set_position(max(0, parent.get_allocated_width()
+                                    - right))
+            if parent.get_position() == old_pos:
+                self._aux_outer_hold = False
+            dbg("panel/max_width: %d px -> %d px" % (cur, mx))
+        except Exception as e:
+            dbg("panel/_apply_max_width: suppressed: %s" % e)
+
+    # → REF PAN-MAXW-2
+    def _on_max_width_clicked(self, *a):
+        # F95: snap the preview column to the configured maximum
+        # width; 0 (no maximum) makes it a no-op.
+        try:
+            mx = int(getattr(self, "_conf_preview_max_width", 0))
+            parent = self._host_paned()
+            if mx <= 0 or parent is None:
+                dbg("panel/max_width: snap ignored (no maximum)")
+                return
+            total = parent.get_allocated_width()
+            right = mx + getattr(self, "_aux_width", 0)
+            old_pos = parent.get_position()
+            self._aux_outer_hold = True
+            parent.set_position(max(0, total - right))
+            if parent.get_position() == old_pos:
+                self._aux_outer_hold = False
+            dbg("panel/max_width: snap to %d px" % mx)
+        except Exception as e:
+            dbg("panel/_on_max_width_clicked: suppressed: %s" % e)
 
     # → REF PAN-DOC-30
     def _apply_panel_width_live(self):
@@ -2055,7 +2132,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/_update_rec_dot: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.22.0"
+PREVIEWER_VERSION = "1.23.0"
 dbg("previewer_panel %s loaded (F28/F29/F31 core: dispatch, helpers, "
     "config; renderers and toolbar as mixins)"
     % PREVIEWER_VERSION)
