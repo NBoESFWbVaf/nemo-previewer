@@ -9,6 +9,13 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.21.1\] – 2026-11-29
+
+### Fixed
+
+- B34 (user feedback on 1.21.0): the Auto mode of the document dark-mode fallback read the theme backwards and unreliably – it compared the luminance of the theme TEXT color (< 0.5 means dark), but in a dark theme the text is light, so Auto inverted in light themes and did nothing in dark ones. The Auto decision now uses three robust signals in order: the `gtk-application-prefer-dark-theme` setting, a theme name containing "dark" (case-insensitive, e.g. Mint-Y-Dark), and only as a last resort the luminance of the widget's resolved BACKGROUND color (< 0.5). Always/Never stay explicit.
+- B35 (user wish): inverted document pages glared with absolute black – a white page inverted to rgb(0,0,0). The inversion now lifts the result by painting 12 % white over the inverted surface (cairo OVER), so pure black becomes a dark gray (~31/255) and the page matches the dark theme instead of piercing it. Bright content stays bright; no config change.
+
 ## \[1.21.0\] – 2026-11-29
 
 ### Added
