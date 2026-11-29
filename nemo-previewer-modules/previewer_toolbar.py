@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.20.0
+previewer_toolbar.py – Version 1.21.0
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -396,6 +396,25 @@ class PreviewToolbarMixin:
             "value-changed", self._on_doc_max_pages_changed)
         prow.pack_start(self._settings_pages_spin, False, False, 0)
         fbox.pack_start(prow, False, False, 0)
+        # F92: dark-mode mode for documents (→ REF TB-DOC-6).
+        irow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ilab = Gtk.Label(label="Dark mode for documents", xalign=0.0)
+        irow.pack_start(ilab, False, False, 0)
+        self._settings_doc_invert_combo = Gtk.ComboBoxText()
+        for val, text in (("auto", "Auto (dark theme)"),
+                          ("always", "Always"),
+                          ("never", "Never")):
+            self._settings_doc_invert_combo.append(val, text)
+        mode = getattr(self, "_conf_doc_invert", "auto")
+        if mode not in ("auto", "always", "never"):
+            mode = "auto"
+        self._settings_doc_invert_combo.set_active_id(mode)
+        self._settings_doc_invert_combo.set_tooltip_text(
+            "Invert light PDF and Office pages in a dark theme")
+        self._settings_doc_invert_combo.connect(
+            "changed", self._on_doc_invert_changed)
+        irow.pack_end(self._settings_doc_invert_combo, False, False, 0)
+        fbox.pack_start(irow, False, False, 0)
         return frame
 
     # → REF TB-DOC-7
@@ -595,6 +614,16 @@ class PreviewToolbarMixin:
             self._rerender_docs()
         except Exception as e:
             dbg("toolbar/_on_doc_max_pages_changed: suppressed: %s" % e)
+
+    # → REF TB-DOC-24
+    def _on_doc_invert_changed(self, combo):
+        # F92: persist the dark-mode mode for documents and re-render.
+        val = combo.get_active_id()
+        if val not in ("auto", "always", "never"):
+            return
+        self._conf_doc_invert = val
+        self._config_save()
+        self._rerender_docs()
 
     # → REF TB-DOC-14
     def _rerender_docs(self):
@@ -834,7 +863,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.20.0"
+PREVIEWER_VERSION = "1.21.0"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)
