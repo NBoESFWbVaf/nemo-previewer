@@ -9,6 +9,15 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.23.0\] – 2026-11-29
+
+### Added
+
+- F94 (user wish): the maximum width of the preview column is configurable. New spin "Maximum preview width (px)" in Settings → General (0-8000 px, step 10, default 0 = no limit, config key `preview_max_width`); the divider cannot drag the column past the maximum – the clamp runs on every allocation of the preview (drags, window resizes, first show) and also fires immediately when the value changes in the settings. An open secondary column keeps its width (F66 rule).
+- F95 (user wish): a left-arrow button at the LEFT end of the panel header (go-previous-symbolic) snaps the preview column to the configured maximum width with one click; without a maximum (0) it stays a deliberate no-op.
+
+Three new msgids (225/225).
+
 ## \[1.22.0\] – 2026-11-29
 
 ### Added
