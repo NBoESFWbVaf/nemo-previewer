@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.14.0
+previewer_toolbar.py – Version 1.24.1
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -11,6 +11,7 @@ Ctrl+Alt+P shortcut and all preference widgets.
 import sys
 import os
 import shutil
+import shlex
 import stat
 
 import gi
@@ -53,8 +54,45 @@ class PreviewToolbarMixin:
             orientation=Gtk.Orientation.HORIZONTAL)
         self.pack_start(self._toolbar_sep, False, False, 0)
         self._toolbar = Gtk.ActionBar()
-        # F74 (x-bit): owner execute-bit toggle at the LEFT end;
-        # visibility and red state live in _update_xbit_button.
+        # F93 (1.24.1): the open button moved from the panel header
+        # into the bottom toolbar – LEFTMOST position (user wish);
+        # same icon, tooltip and handler as before.
+        self._btn_open = Gtk.Button.new_from_icon_name(
+            pick_icon(("document-edit-symbolic", "document-edit",
+                       "edit-symbolic", "text-editor-symbolic"),
+                      "document-open-symbolic"),
+            Gtk.IconSize.BUTTON)
+        self._btn_open.set_tooltip_text(
+            _("Open with the default application"))
+        self._btn_open.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_open.connect("clicked", self._on_open_clicked)
+        self._toolbar.pack_start(self._btn_open)
+        # F93: two run buttons for executable files – terminal run
+        # (window stays open) and direct start; visibility lives in
+        # _update_run_buttons (refreshed with the x-bit machinery).
+        self._btn_run_term = Gtk.Button.new_from_icon_name(
+            pick_icon(("utilities-terminal-symbolic",
+                       "utilities-terminal"), "utilities-terminal"),
+            Gtk.IconSize.BUTTON)
+        self._btn_run_term.set_tooltip_text(_(
+            "Run in a terminal window (stays open after exit)"))
+        self._btn_run_term.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_run_term.set_no_show_all(True)
+        self._btn_run_term.connect(
+            "clicked", self._on_run_terminal_clicked)
+        self._toolbar.pack_start(self._btn_run_term)
+        self._btn_run = Gtk.Button.new_from_icon_name(
+            pick_icon(("media-playback-start-symbolic",
+                       "media-playback-start"),
+                      "media-playback-start"),
+            Gtk.IconSize.BUTTON)
+        self._btn_run.set_tooltip_text(_("Run the program"))
+        self._btn_run.set_relief(Gtk.ReliefStyle.NONE)
+        self._btn_run.set_no_show_all(True)
+        self._btn_run.connect("clicked", self._on_run_clicked)
+        self._toolbar.pack_start(self._btn_run)
+        # F74 (x-bit): owner execute-bit toggle right of the run
+        # buttons; visibility and red state live in _update_xbit_button.
         self._btn_xbit = Gtk.Button.new_from_icon_name(
             pick_icon(("gtk-execute", "system-run-symbolic",
                        "system-run"), "system-run"),
@@ -136,9 +174,20 @@ class PreviewToolbarMixin:
         self._open_aux("settings", _("Nemo-Previewer – Settings"), box,
                        trigger=self._btn_settings)
 
+    # → REF TB-FRAME-1
+    def _settings_frame(self, title):
+        # F91: uniform settings fieldset - bold label; the 8 px
+        # padding belongs on the inner box, never on the frame.
+        frame = Gtk.Frame(label=_(title))
+        lw = frame.get_label_widget()
+        if lw is not None:
+            lw.set_markup("<b>" + GLib.markup_escape_text(
+                _(title)) + "</b>")
+        return frame
+
     # → REF TB-DOC-4
     def _settings_frame_general(self):
-        frame = Gtk.Frame(label=_("General"))
+        frame = self._settings_frame("General")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -212,11 +261,53 @@ class PreviewToolbarMixin:
                                     self._on_start_width_changed)
         wrow.pack_start(self._settings_spin, False, False, 0)
         fbox.pack_start(wrow, False, False, 0)
+
+        # F90: default width of the secondary column – the column
+        # that opens for the settings and the "more" views; manual
+        # divider drags still win for the session (1.2.1).
+        arow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                       spacing=8)
+        albl = Gtk.Label(label=_("Secondary column width (px)"))
+        albl.set_halign(Gtk.Align.START)
+        arow.pack_start(albl, False, False, 0)
+        aadj = Gtk.Adjustment(value=self._conf_aux_width,
+                              lower=320, upper=2000,
+                              step_increment=10, page_increment=50)
+        self._settings_auxwidth_spin = Gtk.SpinButton.new(aadj, 1.0, 0)
+        self._settings_auxwidth_spin.set_tooltip_text(
+            _("Default width of the secondary column (the one that "
+              "opens for the settings and the more views) – applies "
+              "when the column opens; dragging the divider overrides "
+              "it for the current session"))
+        self._settings_auxwidth_spin.connect(
+            "value-changed", self._on_aux_width_changed)
+        arow.pack_start(self._settings_auxwidth_spin, False, False, 0)
+        fbox.pack_start(arow, False, False, 0)
+
+        # F94: maximum preview width – the divider cannot drag the
+        # column past it; 0 keeps the column unlimited.
+        mrow2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                        spacing=8)
+        mlbl = Gtk.Label(label=_("Maximum preview width (px)"))
+        mlbl.set_halign(Gtk.Align.START)
+        mrow2.pack_start(mlbl, False, False, 0)
+        madj = Gtk.Adjustment(value=self._conf_preview_max_width,
+                              lower=0, upper=8000,
+                              step_increment=10, page_increment=100)
+        self._settings_maxwidth_spin = Gtk.SpinButton.new(madj, 1.0, 0)
+        self._settings_maxwidth_spin.set_tooltip_text(
+            _("Largest allowed width of the preview column – the "
+              "divider cannot drag it wider; 0 means no limit. The "
+              "arrow button in the header jumps to this width."))
+        self._settings_maxwidth_spin.connect(
+            "value-changed", self._on_max_width_changed)
+        mrow2.pack_start(self._settings_maxwidth_spin, False, False, 0)
+        fbox.pack_start(mrow2, False, False, 0)
         return frame
 
     # → REF TB-DOC-5
     def _settings_frame_text(self):
-        frame = Gtk.Frame(label=_("Text files"))
+        frame = self._settings_frame("Text files")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -276,11 +367,61 @@ class PreviewToolbarMixin:
             "value-changed", self._on_text_size_changed)
         trow.pack_start(self._settings_textsize_spin, False, False, 0)
         fbox.pack_start(trow, False, False, 0)
+        # F87: Mermaid diagrams - opt-in; JavaScript in the Markdown
+        # webview stays off unless this is checked (the vendor file
+        # vendor/mermaid.min.js ships with the extension).
+        mer = Gtk.CheckButton(
+            label=_("Render Mermaid diagrams (JavaScript)"))
+        mer.set_tooltip_text(
+            _("Render mermaid code blocks in the Markdown preview "
+              "as diagrams - loads the bundled mermaid.min.js from "
+              "the extension folder (previewer-res: scheme, strict "
+              "content security policy); when unchecked, the "
+              "diagram source stays an ordinary code block. Applies "
+              "to the preview and to the print."))
+        mer.set_active(self._conf_mermaid_render)
+        mer.connect("toggled", self._on_mermaid_toggled)
+        fbox.pack_start(mer, False, False, 0)
+        # F89: MathJax formulas - opt-in like Mermaid; the vendor
+        # files (mathjax-config.js, mathjax-tex-svg.js) ship with
+        # the extension and ride the same previewer-res: scheme.
+        mx = Gtk.CheckButton(
+            label=_("Render formulas (MathJax)"))
+        mx.set_tooltip_text(
+            _("Render TeX formulas in the Markdown preview ($...$, "
+              "$$...$$) - loads the bundled MathJax from the "
+              "extension folder (previewer-res: scheme, strict "
+              "content security policy); when unchecked, the "
+              "formulas stay plain text. Applies to the preview "
+              "and to the print."))
+        mx.set_active(self._conf_mathjax_render)
+        mx.connect("toggled", self._on_mathjax_toggled)
+        fbox.pack_start(mx, False, False, 0)
+        # F87: print margins - ONE value for all four sides, used by
+        # the text print paths (Markdown, e-mail, plain text); the
+        # office/PDF print keeps the document's own layout.
+        mrow2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                        spacing=8)
+        mrow2.pack_start(Gtk.Label(label=_("Print margins (mm)")),
+                         False, False, 0)
+        madj = Gtk.Adjustment(value=self._conf_print_margin_mm,
+                              lower=3, upper=50, step_increment=1,
+                              page_increment=5)
+        self._settings_margin_spin = Gtk.SpinButton.new(madj, 1.0, 0)
+        self._settings_margin_spin.set_tooltip_text(
+            _("Page margins for printing Markdown, e-mail and plain "
+              "text - one value for all four sides (3-50 mm); the "
+              "PDF and Office print always uses the document's own "
+              "layout."))
+        self._settings_margin_spin.connect(
+            "value-changed", self._on_print_margin_changed)
+        mrow2.pack_start(self._settings_margin_spin, False, False, 0)
+        fbox.pack_start(mrow2, False, False, 0)
         return frame
 
     # → REF TB-DOC-6
     def _settings_frame_docs(self):
-        frame = Gtk.Frame(label=_("Documents (PDF and Office)"))
+        frame = self._settings_frame("Documents (PDF and Office)")
         fbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         fbox.set_border_width(8)
         frame.add(fbox)
@@ -313,14 +454,33 @@ class PreviewToolbarMixin:
             "value-changed", self._on_doc_max_pages_changed)
         prow.pack_start(self._settings_pages_spin, False, False, 0)
         fbox.pack_start(prow, False, False, 0)
+        # F92: dark-mode mode for documents (→ REF TB-DOC-6).
+        irow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ilab = Gtk.Label(label="Dark mode for documents", xalign=0.0)
+        irow.pack_start(ilab, False, False, 0)
+        self._settings_doc_invert_combo = Gtk.ComboBoxText()
+        for val, text in (("auto", "Auto (dark theme)"),
+                          ("always", "Always"),
+                          ("never", "Never")):
+            self._settings_doc_invert_combo.append(val, text)
+        mode = getattr(self, "_conf_doc_invert", "auto")
+        if mode not in ("auto", "always", "never"):
+            mode = "auto"
+        self._settings_doc_invert_combo.set_active_id(mode)
+        self._settings_doc_invert_combo.set_tooltip_text(
+            "Invert light PDF and Office pages in a dark theme")
+        self._settings_doc_invert_combo.connect(
+            "changed", self._on_doc_invert_changed)
+        irow.pack_end(self._settings_doc_invert_combo, False, False, 0)
+        fbox.pack_start(irow, False, False, 0)
         return frame
 
     # → REF TB-DOC-7
     def _settings_frame_fonts(self):
-        frame = Gtk.Frame(label=_("Fonts"))
-        frame.set_border_width(8)
+        frame = self._settings_frame("Fonts")
         frow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
                        spacing=8)
+        frow.set_border_width(8)
         frame.add(frow)
         flabel = Gtk.Label(label=_("Waterfall sample text"))
         flabel.set_halign(Gtk.Align.START)
@@ -337,10 +497,10 @@ class PreviewToolbarMixin:
 
     # → REF TB-ARCHIVE-2
     def _settings_frame_archive(self):
-        frame = Gtk.Frame(label=_("Archive"))
-        frame.set_border_width(8)
+        frame = self._settings_frame("Archive")
         frow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
                        spacing=8)
+        frow.set_border_width(8)
         frame.add(frow)
         alabel = Gtk.Label(label=_("Archive folder"))
         alabel.set_halign(Gtk.Align.START)
@@ -442,6 +602,34 @@ class PreviewToolbarMixin:
         self._textsize_render_id = GLib.timeout_add(
             400, self._on_text_size_quiet)
 
+    # → REF TB-DOC-23
+    def _on_mermaid_toggled(self, chk):
+        # F87: persist the opt-in and re-render the current text
+        # preview so the toggle applies live (same pattern as the
+        # syntax highlighting switch).
+        self._conf_mermaid_render = chk.get_active()
+        self._config_save()
+        if self._last_textish and self._path:
+            self._render()
+
+    # → REF TB-DOC-23
+    def _on_mathjax_toggled(self, chk):
+        # F89: persist the opt-in and re-render the current text
+        # preview so the toggle applies live (same pattern as the
+        # mermaid switch).
+        self._conf_mathjax_render = chk.get_active()
+        self._config_save()
+        if self._last_textish and self._path:
+            self._render()
+
+    # → REF TB-DOC-23
+    def _on_print_margin_changed(self, spin):
+        # F87: persist the margin; it takes effect on the NEXT print
+        # (the page setup is built per print job), no re-render
+        # needed.
+        self._conf_print_margin_mm = int(spin.get_value())
+        self._config_save()
+
     # → REF TB-DOC-18
     def _on_text_size_quiet(self):
         # B12: fires once after the spin is quiet – one config
@@ -485,6 +673,16 @@ class PreviewToolbarMixin:
         except Exception as e:
             dbg("toolbar/_on_doc_max_pages_changed: suppressed: %s" % e)
 
+    # → REF TB-DOC-24
+    def _on_doc_invert_changed(self, combo):
+        # F92: persist the dark-mode mode for documents and re-render.
+        val = combo.get_active_id()
+        if val not in ("auto", "always", "never"):
+            return
+        self._conf_doc_invert = val
+        self._config_save()
+        self._rerender_docs()
+
     # → REF TB-DOC-14
     def _rerender_docs(self):
         if self._last_docview and self._path:
@@ -499,8 +697,37 @@ class PreviewToolbarMixin:
             self._panel_width = value
             self._config_save()
             self._apply_panel_width_live()
+            # F96: the configured width moved – the stateful
+            # header arrow may flip (panel mixin shares self).
+            self._update_maxw_button()
         except Exception as e:
             dbg("toolbar/_on_start_width_changed: suppressed: %s" % e)
+
+    def _on_aux_width_changed(self, spin):
+        # F90: persist the secondary column default width; it
+        # applies on the NEXT open of the column – manual divider
+        # drags still win for the session (1.2.1).
+        try:
+            self._conf_aux_width = int(spin.get_value())
+            self._config_save()
+        except Exception as e:
+            dbg("toolbar/_on_aux_width_changed: suppressed: %s" % e)
+
+    # → REF TB-DOC-25
+    def _on_max_width_changed(self, spin):
+        # F94: persist the maximum preview width (0 = unlimited)
+        # and clamp the live column immediately.
+        try:
+            value = max(0, min(8000, int(spin.get_value())))
+            if value == getattr(self, "_conf_preview_max_width", 0):
+                return
+            self._conf_preview_max_width = value
+            self._config_save()
+            self._apply_max_width()
+            # F96: refresh the stateful header arrow.
+            self._update_maxw_button()
+        except Exception as e:
+            dbg("toolbar/_on_max_width_changed: suppressed: %s" % e)
 
     def _on_toggle_accel(self, group, accelerable, key, mods):
         # F66: the toggle hides the whole shell (column + aux),
@@ -574,6 +801,10 @@ class PreviewToolbarMixin:
             ctx.remove_class("pvw-xbit-set")
             self._btn_xbit.set_tooltip_text(_(
                 "Make the file executable"))
+        # F93: the run buttons share the same visibility domain and
+        # the same file monitor – this keeps them in sync on every
+        # render, chmod and toggle as well.
+        self._update_run_buttons()
 
     # → REF TB-DOC-22
     def _xbit_watch(self, path):
@@ -597,6 +828,92 @@ class PreviewToolbarMixin:
         # F74: inotify IN_ATTRIB path (permissions dialog) – the
         # refresh recreates the monitor safely inside its callback.
         self._update_xbit_button()
+
+    # → REF TB-RUN-3
+    def _update_run_buttons(self):
+        # F93: the two run buttons are visible exactly when a single
+        # executable file is previewed (ELF/shebang + execute bit).
+        on = False
+        try:
+            path = self._path
+            if (path and len(self._names) == 1
+                    and self._xbit_candidate(path)):
+                on = bool(os.stat(path).st_mode & 0o111)
+        except Exception as e:
+            dbg("toolbar/_update_run_buttons: suppressed: %s" % e)
+        if on:
+            self._btn_run_term.show()
+            self._btn_run.show()
+        else:
+            self._btn_run_term.hide()
+            self._btn_run.hide()
+
+    # → REF TB-RUN-1
+    def _on_run_terminal_clicked(self, button):
+        # F93: run the program in a terminal window that stays open:
+        # a trailing "read" waits for Enter after the program ends.
+        path = self._path
+        if not path or not os.path.isfile(path):
+            return
+        cwd = os.path.dirname(path) or "."
+        script = ("cd " + shlex.quote(cwd) + " || exit 1\n"
+                  + shlex.quote(path) + "\n"
+                  + "s=$?\n"
+                  + "echo\n"
+                  + "echo \"Exit status: $s\"\n"
+                  + "echo \"Press Enter to close ...\"\n"
+                  + "read _\n")
+        argv = None
+        term = ""
+        for term, arg in (("x-terminal-emulator", "-e"),
+                          ("gnome-terminal", "--"),
+                          ("mate-terminal", "-e"),
+                          ("xfce4-terminal", "-x"),
+                          ("konsole", "-e"),
+                          ("xterm", "-e"),
+                          ("tilix", "-e")):
+            exe = shutil.which(term)
+            if exe:
+                argv = [exe, arg, "/bin/bash", "-c", script]
+                break
+        if argv is None:
+            dbg("toolbar/run_terminal: no terminal emulator found")
+            return
+        try:
+            pid = GLib.spawn_async(
+                argv,
+                flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD
+                | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                | GLib.SpawnFlags.STDERR_TO_DEV_NULL)[0]
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid,
+                                 lambda *a: None)
+            dbg("toolbar/run_terminal: %s via %s (pid %s)"
+                % (os.path.basename(path), term, pid))
+        except Exception as e:
+            dbg("toolbar/_on_run_terminal_clicked: suppressed: %s" % e)
+
+    # → REF TB-RUN-2
+    def _on_run_clicked(self, button):
+        # F93: start the program directly (detached, no terminal);
+        # bash cd+exec keeps the file folder as working directory.
+        path = self._path
+        if not path or not os.path.isfile(path):
+            return
+        cwd = os.path.dirname(path) or "."
+        try:
+            pid = GLib.spawn_async(
+                ["/bin/bash", "-c",
+                 "cd " + shlex.quote(cwd) + " && exec "
+                 + shlex.quote(path)],
+                flags=GLib.SpawnFlags.DO_NOT_REAP_CHILD
+                | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                | GLib.SpawnFlags.STDERR_TO_DEV_NULL)[0]
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid,
+                                 lambda *a: None)
+            dbg("toolbar/run: %s (pid %s)"
+                % (os.path.basename(path), pid))
+        except Exception as e:
+            dbg("toolbar/_on_run_clicked: suppressed: %s" % e)
 
     # → REF TB-PRINT-1
     def _on_print_clicked(self, button):
@@ -713,7 +1030,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.14.0"
+PREVIEWER_VERSION = "1.24.1"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)

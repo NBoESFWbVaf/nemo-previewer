@@ -6,7 +6,7 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: nemo-previewer 1.14.0\n"
+"Project-Id-Version: nemo-previewer 1.24.1\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-07 12:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -65,6 +65,9 @@ msgstr ""
 msgid "Album artist"
 msgstr ""
 
+msgid "Always"
+msgstr ""
+
 msgid "Aperture"
 msgstr ""
 
@@ -92,6 +95,9 @@ msgid "Audio tags"
 msgstr ""
 
 msgid "Author"
+msgstr ""
+
+msgid "Auto (dark theme)"
 msgstr ""
 
 msgid "Auto-play files on selection"
@@ -169,6 +175,9 @@ msgstr ""
 msgid "Could not read the font: %s"
 msgstr ""
 
+msgid "Dark mode for documents"
+msgstr ""
+
 msgid "Could not read the package: %s"
 msgstr ""
 
@@ -185,6 +194,12 @@ msgid "Debug logging is active"
 msgstr ""
 
 msgid "Default width at launch"
+msgstr ""
+
+msgid ""
+        "Default width of the secondary column (the one that opens for the "
+        "settings and the more views) – applies when the column opens; "
+        "dragging the divider overrides it for the current session"
 msgstr ""
 
 msgid "Dependencies"
@@ -332,10 +347,16 @@ msgstr ""
 msgid "Installed size"
 msgstr ""
 
+msgid "Invert light PDF and Office pages in a dark theme"
+msgstr ""
+
 msgid "ISO"
 msgstr ""
 
 msgid "Language"
+msgstr ""
+
+msgid "Largest allowed width of the preview column – the divider cannot drag it wider; 0 means no limit. The arrow button in the header jumps to this width."
 msgstr ""
 
 msgid "Length"
@@ -374,6 +395,9 @@ msgstr ""
 msgid "Maximum number of pages"
 msgstr ""
 
+msgid "Maximum preview width (px)"
+msgstr ""
+
 msgid ""
         "Mirror the debug output into "
         "~/.local/state/nemo-previewer/previewer.log – rotates at 512 KB, "
@@ -400,6 +424,9 @@ msgid "more via exiftool – install package libimage-exiftool-perl"
 msgstr ""
 
 msgid "Nemo-Previewer – Settings"
+msgstr ""
+
+msgid "Never"
 msgstr ""
 
 msgid "Nickname"
@@ -465,6 +492,12 @@ msgstr ""
 msgid "Page 1 of %d"
 msgstr ""
 
+msgid ""
+        "Page margins for printing Markdown, e-mail and plain text - one "
+        "value for all four sides (3-50 mm); the PDF and Office print "
+        "always uses the document's own layout."
+msgstr ""
+
 msgid "PangoCairo not available"
 msgstr ""
 
@@ -506,10 +539,35 @@ msgstr ""
 msgid "Print document"
 msgstr ""
 
+msgid "Print margins (mm)"
+msgstr ""
+
 msgid "Reading media information – one moment …"
 msgstr ""
 
 msgid "Recommendations"
+msgstr ""
+
+msgid "Render formulas (MathJax)"
+msgstr ""
+
+msgid "Render Mermaid diagrams (JavaScript)"
+msgstr ""
+
+msgid ""
+        "Render mermaid code blocks in the Markdown preview as diagrams - "
+        "loads the bundled mermaid.min.js from the extension folder "
+        "(previewer-res: scheme, strict content security policy); when "
+        "unchecked, the diagram source stays an ordinary code block. "
+        "Applies to the preview and to the print."
+msgstr ""
+
+msgid ""
+        "Render TeX formulas in the Markdown preview ($...$, $$...$$) - "
+        "loads the bundled MathJax from the extension folder "
+        "(previewer-res: scheme, strict content security policy); when "
+        "unchecked, the formulas stay plain text. Applies to the "
+        "preview and to the print."
 msgstr ""
 
 msgid "Reset preview column to configured width"
@@ -524,13 +582,25 @@ msgstr ""
 msgid "RPM header magic missing at offset %d"
 msgstr ""
 
+msgid "Run in a terminal window (stays open after exit)"
+msgstr ""
+
+msgid "Run the program"
+msgstr ""
+
 msgid "Section"
+msgstr ""
+
+msgid "Secondary column width (px)"
 msgstr ""
 
 msgid "Seek position"
 msgstr ""
 
 msgid "Select a file\nto see a preview."
+msgstr ""
+
+msgid "Set the column to the maximum width"
 msgstr ""
 
 msgid "Settings"

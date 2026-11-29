@@ -7,6 +7,183 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 ### Removed
 
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
+- Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
+
+## \[1.24.1\] – 2026-11-29
+
+### Fixed
+
+- B36 (deploy feedback): the header arrows were not displayed reliably – after setting a maximum width (or any state flip) the button(s) went EMPTY. Cause: `_update_maxw_button` replaced the button image with a freshly created `Gtk.Image` on every update; a new child widget inside an already-shown button stays hidden (visibility flag false) until it is shown explicitly. Fix: the button now owns ONE persistent `Gtk.Image`; the update only swaps the icon via `set_from_icon_name` – no widget replacement, no hidden children.
+
+### Added
+
+- F97 (user wish): the right-hand reset arrow is back. It sticks to the RIGHT end of the header and returns the preview column to the configured width with one click (former F63 button, unchanged icon chain and tooltip). The stateful arrow at the left end keeps its behaviour: collapsed it points LEFT and snaps to the maximum width, expanded it points RIGHT and returns the column to the configured size. No new msgids (225/225).
+
+## \[1.24.0\] – 2026-11-29
+
+### Changed
+
+- F96 (user wish): the two arrow buttons in the panel header are merged into ONE stateful button at the left end. Collapsed (the preview column is at or below its configured width) the arrow points LEFT and a click snaps the column to the configured maximum width (0 = no maximum, then no-op) – the former F95 behaviour. Expanded (the column is wider than configured) the arrow points RIGHT and a click resets the column to the configured width – the former F63 behaviour. The separate reset-width button at the right end of the header is removed. Icon and tooltip follow the live state (updated on every allocation, after clicks and from the width settings handlers). No new msgids (225/225) – both tooltips already existed.
+
+## \[1.23.0\] – 2026-11-29
+
+### Added
+
+- F94 (user wish): the maximum width of the preview column is configurable. New spin "Maximum preview width (px)" in Settings → General (0-8000 px, step 10, default 0 = no limit, config key `preview_max_width`); the divider cannot drag the column past the maximum – the clamp runs on every allocation of the preview (drags, window resizes, first show) and also fires immediately when the value changes in the settings. An open secondary column keeps its width (F66 rule).
+- F95 (user wish): a left-arrow button at the LEFT end of the panel header (go-previous-symbolic) snaps the preview column to the configured maximum width with one click; without a maximum (0) it stays a deliberate no-op.
+
+Three new msgids (225/225).
+
+## \[1.22.0\] – 2026-11-29
+
+### Added
+
+- F93 (user wish): two run buttons for executable files in the bottom toolbar. While the previewed file is executable (ELF or shebang script with an execute bit, single selection), the toolbar shows "Run in a terminal window (stays open after exit)" and "Run the program"; a file that is not executable keeps them hidden, and the F74 file monitor flips them live the moment the executable bit changes – the buttons appear as soon as the file is made executable and disappear when the bit is removed. The terminal button starts the program through the first terminal emulator found (x-terminal-emulator, gnome-terminal, mate-terminal, xfce4-terminal, konsole, xterm, tilix, via shutil.which) inside a bash that changes into the file's folder; a trailing "read" keeps the window open after the program exits (the window never closes by itself) and the exit status is echoed. The run button starts the program directly (bash cd+exec, detached, no terminal). Both use the file's folder as working directory.
+
+### Changed
+
+- The "Open with the default application" button moved from the panel header into the bottom toolbar – leftmost position, same icon, tooltip and behavior.
+
+Two new msgids (222/222).
+
+## \[1.21.1\] – 2026-11-29
+
+### Fixed
+
+- B34 (user feedback on 1.21.0): the Auto mode of the document dark-mode fallback read the theme backwards and unreliably – it compared the luminance of the theme TEXT color (< 0.5 means dark), but in a dark theme the text is light, so Auto inverted in light themes and did nothing in dark ones. The Auto decision now uses three robust signals in order: the `gtk-application-prefer-dark-theme` setting, a theme name containing "dark" (case-insensitive, e.g. Mint-Y-Dark), and only as a last resort the luminance of the widget's resolved BACKGROUND color (< 0.5). Always/Never stay explicit.
+- B35 (user wish): inverted document pages glared with absolute black – a white page inverted to rgb(0,0,0). The inversion now lifts the result by painting 12 % white over the inverted surface (cairo OVER), so pure black becomes a dark gray (~31/255) and the page matches the dark theme instead of piercing it. Bright content stays bright; no config change.
+
+## \[1.21.0\] – 2026-11-29
+
+### Added
+
+- F92 (user wish): a dark-mode fallback for PDF and Office documents. New setting "Dark mode for documents" in Settings → Documents with the modes Auto (dark theme), Always and Never – default Auto, persisted as config key `doc_invert`. In auto mode the theme text luminance decides; light pages are inverted at cairo speed with a single white DIFFERENCE paint over the rendered page, office thumbnails take the same path. A smart skip keeps already dark pages untouched (mean luminance below 90/255), so dark slides, covers and scans stay as designed. Printing is never inverted (it renders via `render_for_printing`). Five new msgids (220/220).
+
+## \[1.20.0\] – 2026-11-29
+
+### Added
+
+- F91 (user wish): the labels of the settings sections are bold now. A new helper `_settings_frame` builds every settings frame: it wraps the translated section title in bold markup (escaped via GLib.markup_escape_text) and is used by all five sections (General, Text files, Documents, Fonts, Archive).
+
+### Fixed
+
+- B33 (deploy finding, 1.19.4): in the secondary column the "Fonts" and "Archive" fieldsets were indented against the other sections and their content had no padding. Both frames carried the 8 px border width on the frame itself instead of on the inner box – the padding now sits on the inner box like in the other sections, so all sections align flush and their content keeps the same distance to the frame edge.
+
+## \[1.19.4\] – 2026-11-13
+
+### Added
+
+- F90 (user wish): the width of the secondary column (the one that opens for the settings and the more views) is now configurable in the settings. New spin button "Secondary column width (px)" in Settings → General next to the panel start width, range 320–2000 px, default 520 px (the 1.3.1 value); the value is persisted in the config (`aux_width`) and applies when the column next opens. Manual divider drags still win for the current session (1.2.1 rule unchanged) – the setting defines the default, not a lock. Two new msgids (215/215).
+
+## \[1.19.3\] – 2026-11-13
+
+### Fixed
+
+- B32 (deploy finding, running-operation test): when a Markdown file (or another WebKit-rendered document) was opened, the preview painted a WHITE background until the document had finished rendering – in dark themes this flashed hard and hurt the eyes, even as a brief flicker on fast loads. Root cause: a WebKit2 webview paints its default background color (white) for every paint before the first content arrives; only the loaded document's body CSS then switched the preview to the theme colors. Fix: the Markdown preview webview now gets `set_background_color()` with the theme background color immediately after creation, before `load_html()` runs – the very first paint is already theme-correct. The EML HTML preview deliberately keeps its white ground (F86 decision: mails are designed for a light background), and the two print webviews are offscreen. No new msgids (213/213).
+
+## \[1.19.2\] – 2026-11-13
+
+### Fixed
+
+- B30 (deploy finding, 1.19.1 round): in Markdown files whose lines are separated by single line breaks without a blank line between them, the WebKit HTML preview collapsed every paragraph into one continuous block of text – the line endings disappeared. Root cause: the markdown-it HTML engine runs with CommonMark/GFM defaults, where a single newline inside a paragraph is a soft break that renders as a space – but the Pango text preview (and the legacy parser) render every line separately, and Obsidian, whose dialect the preview follows, renders soft breaks as line breaks, so the paths disagreed and files written without blank lines turned into an unreadable mass. Fix: the HTML engine is now built with `breaks: true` (both the gfm-like and the commonmark branch) – soft breaks render as `<br>` in the preview and in the print, matching the Pango paths and Obsidian; the Pango paths are unchanged (they already kept the line endings). The mathjax selftest fixture gains a two-line paragraph and asserts the `<br>` on both pipelines – the suite stays at 8 fixtures. No new msgids.
+
+## \[1.19.1\] – 2026-11-12
+
+### Fixed
+
+- F89 follow-up (deploy finding, 1.19.0): block math (`$$...$$` on its own lines) stayed raw text in the preview while inline math rendered. Root cause: the Pandoc superscript/subscript rules in the HTML post-processing (`^...^` → `<sup>`, `~...~` → `<sub>`) reached into the md-math containers - a formula with two carets on one line (the stripped block content is a single line) was split by a `<sup>` tag, and MathJax, which collects text per element and scans each string separately, no longer found the closing `$$` delimiter in the first fragment, so the display formula was never typeset. Inline formulas with a single caret (like `$E = mc^2$`) were unaffected - exactly the reported split. Fix: the code-split of `_md_html_extras` now also protects the `<span class="md-math">`/`<div class="md-math">` containers, so none of the Obsidian/Pandoc rules (sup, sub, mark, `%%` comments, wikilinks, embeds) can ever touch TeX content; the off pipeline is unchanged (code elements were already protected). The MathJax selftest fixture now uses a two-caret block formula and asserts both containers survive byte-identical with no `<sup>` - the shipped 1.19.0 suite would have caught this, but was not run in the deploy round. No new msgids.
+
+## \[1.19.0\] – 2026-11-12
+
+### Added
+
+- F89 (user wish after the 1.18.0 deploy: "Jetzt wäre es schön, wenn wir Formeln ebenfalls gerendert bekommen würden. Im Moment sind sie nur im Klartext"): TeX formulas render in the Markdown preview AND print, via MathJax 3 as the second opt-in beside Mermaid (user decisions: MathJax 3 single-file build instead of KaTeX, print follows the F88 pattern). The engine ships as vendor files (`nemo-previewer-modules/vendor/mathjax-config.js`, authored by the extension, and `mathjax-tex-svg.js`, MathJax 3.2.2 es5 build, Apache 2.0 license in `vendor/mathjax.LICENSE`, ~2.1 MB); a new settings checkbox "Render formulas (MathJax)" (default OFF, config key `mathjax_render`) enables it. The dollarmath render rules become env-aware: with the flag the formulas keep their delimiters in `<span class="md-math">$...$</span>` / `<div class="md-math">$$...$$</div>` containers (HTML-escaped source - the browser decodes the entities when MathJax reads the text), without it they stay ordinary code elements, so the off pipeline is unchanged. The config file carries the delimiters and sets `data-mathjax-done` on `<html>` when the initial typeset finishes (pageReady override) - inline scripts are CSP-blocked, which is exactly why the configuration ships as its own whitelisted vendor file that loads BEFORE the engine. The scheme handler whitelist grows from exactly one to exactly three file names (mermaid.min.js, mathjax-config.js, mathjax-tex-svg.js), still with the 8 MB read cap - it can never become a local file reader. The preview webview enables JavaScript when EITHER opt-in is on; the print counts the md-math containers and runs the same bounded poll as Mermaid (mjx-container count, 150 ms steps, ~4 s cap, timeout prints the TeX source - never a hang), a document with both chains the polls, the EML print resets both counts. Display math gets `break-inside:avoid` so a formula never splits across pages. The stale Mermaid tooltip ("applies to the preview, not to the print" - true only until 1.18.0) is corrected. Two new msgids (checkbox label + tooltip); pot/de.po 213/213.
+
+## \[1.18.0\] – 2026-11-12
+
+### Added
+
+- F88 (user report after the 1.17.1 deploy: "Nur im Ausdruck als PDF wird wieder der Code für mermaid.js im Klartext gedruckt"): the Markdown PRINT now renders mermaid diagrams too, following the same opt-in setting as the preview. The print document is built with mermaid=True (fences become `<div class="mermaid">`, the vendor script and the strict CSP are armed, `.mermaid` gets break-inside:avoid so a diagram never splits across pages); the offscreen print webview enables JavaScript ONLY when the document contains mermaid divs, and after the load finishes a bounded poll (150 ms steps, ~4 s cap) asks the page whether every div carries its SVG yet – the print dialog opens on the first "all rendered" answer or on timeout, whichever comes first (a missing vendor file or a syntax error inside a diagram degrades to printing the source text, never a hang). The EML print resets the mermaid count (EML documents never contain mermaid divs), so a stale value from a previous Markdown print cannot delay its dialog. No new msgids.
+
+## \[1.17.1\] – 2026-11-12
+
+### Fixed
+
+- F87 follow-up (deploy finding, 1.17.0): the Mermaid script never loaded – every request died on `text/_mermaid_serve: suppressed: unknown asset: ` with an EMPTY name. WebKit parses `previewer-res://mermaid.min.js` with the file name as the HOST (netloc), so `request.get_path()` returned an empty string. The scheme handler now parses the URI tail itself (split on `://`, strip the leading slash, cut at `?`/`#`) and accepts both the host form and the path form – the whitelist stays exactly ONE file name from the vendor directory (8 MB read cap), the security posture is unchanged. With `mermaid.min.js` in the repo (user upload, 3.3 MB) diagrams now render with the opt-in enabled.
+
+## \[1.17.0\] – 2026-11-12
+
+### Added
+
+- F87 (user wish: "der Benutzer über die Einstellungen, die Druckränder selbst einstellen"; page numbers in the footer were examined and DROPPED by user decision): the print margins of the TEXT print paths are configurable. The shared preset `_print_page_setup_a4()` (B23) takes the margin from the new setting `print_margin_mm` – ONE value in mm for all four sides (3–50 mm, default 15, clamped on load and use). The Markdown/EML WebKit print (`_md_print_loaded`) and the Pango text print (`_print_text_document`) both pass the configured value; the dbg lines print the actual margin. The office/PDF print is UNTOUCHED – it keeps the document's own page setup 1:1 (B23 decision). Page numbers ("Seite X von Y") were examined: the WebKit print paths have no per-page draw hook (only page-setup/print-settings; CSS @page margin boxes with counter(page) are not supported by WebKit2GTK), a footer would need a PDF-stamp detour – per user decision the feature is not built.
+- F87 (user wish: "Inwiefern ist es möglich, mermaid.js einzubinden?"): Mermaid diagrams in the Markdown preview, strictly opt-in. The engine ships as a vendor file (`nemo-previewer-modules/vendor/mermaid.min.js`, mermaid-js 10.9.3 UMD build, MIT license in `vendor/mermaid.LICENSE`); a new settings checkbox "Render Mermaid diagrams (JavaScript)" (default OFF, config key `mermaid_render`) enables it. When enabled, the Markdown webview turns JavaScript on, ```mermaid fences become `<div class="mermaid">` blocks (new `_md_mermaid_body`, applied before the Pygments pass – the known "no lexer for alias 'mermaid'" suppression no longer fires for those blocks) and the vendored script auto-renders them on load. The script is served through the PRIVATE `previewer-res:` URI scheme (registered once per process on the default web context); the scheme handler serves exactly ONE whitelisted file from the vendor directory (8 MB read cap) – it can never become a local file reader. The generated document carries a strict CSP (`default-src 'none'; script-src previewer-res:; style-src 'unsafe-inline'; img-src file: data:; font-src data:`) – subresource loads bypass the navigation policy (B27 lesson), so the CSP is the real gate; remote images are blocked in mermaid mode (consistent with F84). Without the opt-in (or without the vendor file) nothing changes: JavaScript stays off, fences stay code blocks. The print paths keep JavaScript off – a printed mermaid fence stays a code block. Four new msgids (checkbox label + tooltip, margin label + tooltip), pot and de.po extended (207 → 211).
+- Selftest suite extended (panel `--selftest`, now 7 fixtures): "mermaid" renders a fence with the opt-in off and on and pins the div conversion, the `previewer-res://mermaid.min.js` script tag and the CSP meta (off: none of them, on: all of them); it skips gracefully when markdown-it-py is missing.
+- INSTALL: the copy steps and the layout description cover the new `vendor/` directory.
+
+## \[1.16.3\] – 2026-11-12
+
+### Fixed
+
+- B29 (selftest, first real run by the user – German locale): the `epub` and `mobi` selftests compared against HARDCODED English labels (`"Book title"`, `"Author"`), but `_epub_data`/`_mobi_data` build their rows through `_()` – under a German locale the keys are `Buchtitel`/`Autor`, so both tests failed although the parsers extracted the metadata correctly (the FAIL detail showed the correct rows). The tests now look up the translated labels via `_()` themselves and pass in every locale. The locale dependency had been invisible since 0.61.0 because the suite had never been run on a non-English system before.
+
+## \[1.16.2\] – 2026-11-12
+
+### Fixed
+
+- B28 (deploy finding, 1.16.0 follow-up): the extension did not load at all – `previewer_panel.py` imports `_eml_html_body` as a module-level function (the selftest calls it that way), but in `previewer_render_text.py` it was defined as a `TextRendererMixin` METHOD (it never used `self`). The import failed at Nemo start (`ImportError: cannot import name '_eml_html_body'`) and every preview was dead. The function now lives at module level next to the other `_eml_` helpers; the class method is gone and both call sites (`_render_eml`, `_eml_print_html`) call it directly. Process lesson: byte-exact verification cannot catch import/semantic breaks – a static import-consistency check (every module-level import name must exist as a module-level def/class/assignment in the target module) ran over all eight modules and now belongs to every round.
+
+## \[1.16.1\] – 2026-11-11
+
+### Fixed
+
+- B25 (security/memory audit): WOFF1 decompression bomb – `_woff1_to_sfnt` called `zlib.decompress` WITHOUT a size limit, so a crafted WOFF1 (a few KB of stream declaring a multi-GB `olen`) allocated the ENTIRE inflated size before the length check ran. The inflate is now bounded (`decompressobj().decompress(data, expected+1)`, new helper `_zlib_decompress_capped`) and hard-capped at 64 MB per table (`_WOFF_TABLE_CAP` – real fonts, CJK included, stay below); anything not matching `olen` exactly still raises "WOFF table broken".
+- B26 (security/memory audit): font files were read UNBOUNDED (`fh.read()`) in `_font_faces` – a multi-GB file renamed to .ttf would have been allocated in one piece. The read is now capped at 64 MB (`_FONT_READ_CAP`); larger files raise "font file too large (cap 64 MB)" and land in the existing hint placeholder. No new msgid.
+- B27 (security audit, F86 follow-up): the 1.16.0 mail-HTML sanitizer blocked navigation and the common attributes, but SUBRESOURCE loads do not go through the policy handler – six gaps closed: (1) `data` was missing as an attribute (`<object data>`), (2) `srcset` with SEVERAL candidates ("ok.png 1x, https://evil 2x") survived when the first was local, (3) `@import` without url() ("@import \"https://…\""), (4) protocol-relative targets `url(//host)`, (5) `file:`/`ftp:` schemes in attributes – mail HTML could reference local files, (6) iframe/object/embed as ELEMENTS: a data:text/html iframe could have loaded remote subresources AFTER sanitizing, and a data:text/css URI could hide an @import as base64. The sanitizer now removes iframe/object/embed entirely, extends the attribute list (`xlink:href`, `data`), blocks file:/ftp: and data: except data:image/ (embedded images stay legitimate), empties srcset as a WHOLE when one blocked scheme appears anywhere in it, blocks protocol-relative and data:text/ targets in url(), and strips @import statements completely. CID resolution runs BEFORE the scheme pass (data:image/ survives).
+- Selftest suite extended (panel `--selftest`, now 6 fixtures): "eml-html" builds a hostile mail with every vector above plus one cid: image that must SURVIVE as a data: URI; "woff-bomb" builds a WOFF1 whose table declares 96 MB and really inflates to 96 MB of zeros – the bounded inflate must reject it at the cap without inflating that far.
+
+## \[1.16.0\] – 2026-11-11
+
+### Added
+
+- F86 (user report: EML files that contain HTML still rendered as plain text): mails with an HTML body now render in the preview AND print as rendered HTML, through the same WebKit pipeline as Markdown. Mail HTML is treated as untrusted content: every remote reference is neutralized before the markup reaches WebKit (`<script>`, meta refresh and `<base>` removed, all `http(s)` references in `src`/`href`/`background`/`poster`/`srcset`/`action`/`formaction` emptied, remote CSS `url()` targets blanked) – no network request can even start, tracking pixels render as empty space, links stay dead (consistent with F84). Inline images (`cid:`) resolve against the mail's own MIME parts and ride as `data:` URIs (24 MB total cap), unknown inline parts become a transparent placeholder. The preview webview runs JavaScript/plugins off and its own policy handler that only lets the programmatic load and same-document anchors through. Printing reuses the F85 WebKit print machinery with the A4/15 mm preset (B19/B23/B24); plain mails, a missing WebKit or any error keep the Pango text print as the fallback.
+
+## \[1.15.5\] – 2026-11-11
+
+### Fixed
+
+- B24 (deploy feedback, follow-up to B23): the new document page setup was silently SUPPRESSED – the log showed `docs/_print_pdf: page setup suppressed: object of type 'GtkPrintOperation' does not have property 'page-setup'`, so office/PDF prints kept the wide default margins. `Gtk.PrintOperation` has NO `page-setup` property – that is the property name of the WebKit2 print operation; the documented GTK3 API is `set_default_page_setup()`. Both affected paths (office/PDF print in `previewer_render_docs.py`, EML/Markdown-Pango print in `previewer_render_text.py`) now use it; the `print-settings` property is valid on `Gtk.PrintOperation` and stays.
+
+## \[1.15.4\] – 2026-11-11
+
+### Fixed
+
+- B23 (deploy feedback, office/PDF print): printing an office document (or a PDF) to PDF produced visibly WIDER margins than the document itself. The print path scaled the Poppler page into the printable area of the DEFAULT page setup (paper minus the platform default margins), so the document shrank and the white border grew. The print operation now receives an explicit `Gtk.PageSetup` built from the document: paper size and orientation from the first Poppler page, margins 0 – the document already carries its own margins. The page therefore prints 1:1 with exactly the document's margins; the uniform scale stays as a fallback for mixed page sizes. EML (and the Markdown Pango fallback) now print with the same A4/15 mm preset as the WebKit path (shared `_print_page_setup_a4()` helper) instead of the platform default margins.
+
+## \[1.15.3\] – 2026-11-11
+
+### Fixed
+
+- B21 (deploy feedback, regression from 1.15.2): the Markdown HTML preview AND the WebKit print were dead – every file fell back (`HTML preview failed (not enough arguments for format string)`), the print dropped through to the Pango path and showed raw markdown again. Cause: 1.15.2's new `img{max-width:100%; height: auto;}` rule put a RAW `%` into `_MD_HTML_CSS`, which is assembled through `%`-string formatting (border/codebg/mark/link). CPython fetches the next format argument BEFORE validating the conversion character, and the argument pointer is only reset by `%(key)s` conversions – so the stray `%;` after the last mapping lookup raised exactly that TypeError. The rule now escapes the percent sign (`max-width:100%%`, which renders as a literal `100%` after formatting). The print `extra_css` is NOT `%`-formatted (it is concatenated after the mapping step), so its raw `100%` stays untouched.
+
+## \[1.15.2\] – 2026-11-11
+
+### Fixed
+
+- B19 (deploy feedback, Markdown print): the print still came out in whatever paper format the print dialog started with, and text ran past the sheet edge with letters clipped at the border. The `Gtk.PageSetup` preset now carries an EXPLICIT paper size – A4 portrait (a bare `Gtk.PageSetup` inherits the platform/printer default, and the dialog's page setup REPLACES the preset completely, so anything left unset is decided by the system) – plus the 15 mm margins from 1.15.1. Two dbg lines make the geometry visible: the preset right after setting it (`page setup A4, 210 x 297 mm, margins 15 mm`) and the setup the dialog actually chose when printing starts (`printing A4, 210 x 297 mm`). The dialog response is now compared against the enum instead of a truthiness check – `WEBKIT_PRINT_OPERATION_RESPONSE_PRINT` has the value 0, so `bool()` read a confirmed print as cancelled and dropped the view/operation references right after OK instead of keeping them until `finished`.
+- B20 (deploy feedback, Markdown print + preview): content wider than the printable area was simply CLIPPED at the sheet edge – images rendered at their intrinsic pixel size, long words/inline code and wide tables overflowed. The preview CSS now caps `img` at `max-width: 100%; height: auto;` and lets inline `code` wrap (`overflow-wrap: anywhere`) – oversized images shrink instead of forcing a horizontal scrollbar; the print document additionally caps `table` at `max-width: 100%` and lets paragraphs, list items, table cells and definition terms wrap (`overflow-wrap: anywhere`), so nothing grows past the paper edge.
+
+## \[1.15.1\] – 2026-11-11
+
+### Fixed
+
+- B17 (deploy feedback, Markdown print): the print used WebKit's default SERIF font and wrong margins with no usable page breaks. The print document now carries the GTK theme font family (read from `gtk-font-name`, sans-serif fallback — the same family the preview uses since B17), the `@page` margin rule is GONE (it stacked on top of the print dialog's own margins — the cause of the wrong spacing); sane default margins of 15 mm on all sides come from a `Gtk.PageSetup` on the print operation (changeable in the dialog), and CSS break rules keep headings with their text (`break-after: avoid`) and stop paragraphs, list items, code blocks, tables, blockquotes, images and callouts from being cut mid-block (`break-inside: avoid`, `orphans`/`widows` on paragraphs).
+- B18 (deploy feedback, WebKit HTML preview): rendered code blocks did not wrap — long lines produced a horizontal scrollbar in the preview. `pre` now uses `white-space: pre-wrap; overflow-wrap: anywhere;`, so code wraps within the pane instead of scrolling.
+
+## \[1.15.0\] – 2026-11-11
+
+### Added
+
+- F85 (user report with a sample PDF): Markdown prints beautifully again — the print runs through the SAME WebKit HTML pipeline as the preview. Since the markdown-it switch (1.12.0) the print path rendered Pango markup only, and when its validation failed it fell back to raw markdown text (the sample PDF shows literal `#` headings and the mid-sentence page break of the Pango clip pagination). Now a print-styled document (white paper, black text, light code colors, `@page` margins, the configured preview font size when absolute, otherwise 13 px) loads into an offscreen WebKit view; once loaded, the WebKit print operation opens the GTK print dialog and paginates the rendered HTML itself — the print looks like the preview. The view and operation stay referenced until the print job finishes. With `markdown_engine = legacy`, without WebKit, or on any error the Pango print path stays as the fallback.
 
 ## \[1.14.0\] – 2026-11-11
 

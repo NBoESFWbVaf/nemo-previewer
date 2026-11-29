@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_render_text.py – Version 1.14.0
+previewer_render_text.py – Version 1.24.1
 
 Text renderers: plain text and source code, Markdown, e-mail,
 e-books, vCards and the font waterfall preview.
@@ -38,7 +38,7 @@ gi.require_version('Gdk', '3.0')
 gi.require_version('GdkPixbuf', '2.0')
 gi.require_version('Pango', '1.0')
 
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
+from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, Pango
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -948,26 +948,130 @@ def _md_html_render_front_matter(self, tokens, idx, options, env):
 # → REF TXT-DOC-110
 def _md_html_render_math_inline(self, tokens, idx, options, env):
     # dollarmath ships no HTML render rules – without these the
-    # built-in renderer would die on the token type.
-    return "<code>%s</code>" % _pango_escape(
-        tokens[idx].content.strip())
+    # built-in renderer would die on the token type. F89: with the
+    # MathJax opt-in (env flag) the formula keeps its delimiters
+    # in a span - MathJax finds and replaces them in the DOM;
+    # without it the content stays an ordinary code element.
+    tex = _pango_escape(tokens[idx].content.strip())
+    if env.get("mathjax"):
+        return "<span class=\"md-math\">$%s$</span>" % tex
+    return "<code>%s</code>" % tex
 
 
 # → REF TXT-DOC-110
 def _md_html_render_math_block(self, tokens, idx, options, env):
-    return ("<pre><code>%s</code></pre>\n"
-            % _pango_escape(tokens[idx].content.strip()))
+    tex = _pango_escape(tokens[idx].content.strip())
+    if env.get("mathjax"):
+        return ("<div class=\"md-math\">$$%s$$</div>\n" % tex)
+    return ("<pre><code>%s</code></pre>\n" % tex)
 
 
 # → REF TXT-DOC-110
 _MD_HTML_CODE_RE = re.compile(
-    r"(<pre[\s\S]*?</pre>|<code[\s\S]*?</code>)")
+    r"(<pre[\s\S]*?</pre>|<code[\s\S]*?</code>|"
+    r"<span class=\"md-math\">[\s\S]*?</span>|"
+    r"<div class=\"md-math\">[\s\S]*?</div>)")
 _MDIT_CALLOUT_RE = re.compile(r"\[!(\w+)\]\s*")
 _MD_HTML_FENCE_RE = re.compile(
     r"<pre><code class=\"language-([\w#+.-]+)\">([\s\S]*?)"
     r"</code></pre>")
 _MD_EMBED_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp",
                       ".svg", ".bmp", ".avif")
+
+
+# F87: optional Mermaid rendering in the Markdown preview - the
+# diagram engine ships as a vendor file (vendor/mermaid.min.js,
+# mermaid-js 10.9.3, MIT license, see vendor/mermaid.LICENSE) and is
+# served to the webview through the PRIVATE previewer-res: scheme.
+# Everything here is opt-in: JavaScript in the webview stays off and
+# the fences stay ordinary code blocks until the user enables the
+# setting; the scheme is registered once per process. The print
+# paths follow the same opt-in (1.18.0, F88): the print webview
+# turns JavaScript on only when the setting is enabled, and a
+# bounded poll waits for mermaid to swap the divs for SVGs before
+# the dialog opens - on timeout the document prints as loaded.
+# F89: the same opt-in pattern renders TeX formulas via MathJax 3
+# (vendor/mathjax-config.js + vendor/mathjax-tex-svg.js) - the
+# scheme whitelist below covers all three asset names.
+_MERMAID_SCHEME = "previewer-res"
+_MERMAID_VENDOR = "mermaid.min.js"
+_MATHJAX_CONFIG = "mathjax-config.js"
+_MATHJAX_VENDOR = "mathjax-tex-svg.js"
+_MERMAID_ASSET_CAP = 8 * 1024 * 1024
+_MERMAID_ASSET_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "vendor")
+_MERMAID_FENCE_RE = re.compile(
+    r"<pre><code class=\"language-mermaid\">([\s\S]*?)"
+    r"</code></pre>")
+_MERMAID_STATE = {"registered": False}
+
+
+# → REF TXT-MERMAID-1
+def _md_mermaid_body(body):
+    # F87: markdown-it renders a ```mermaid fence as a code block;
+    # with the opt-in the block becomes a mermaid div - the vendored
+    # script auto-renders those on load. The source stays HTML-
+    # escaped: the browser decodes the entities when mermaid reads
+    # the div's text content.
+    return _MERMAID_FENCE_RE.sub(
+        lambda m: "<div class=\"mermaid\">%s</div>" % m.group(1),
+        body)
+
+
+# → REF TXT-MERMAID-1
+def _mermaid_serve(request):
+    # F87: the scheme handler serves only whitelisted file names
+    # from the vendor directory - it can never become a local file
+    # reader for the sandboxed webview (B27 lesson: subresource
+    # loads bypass the navigation policy, so the handler itself
+    # must be airtight). F89: the whitelist covers the MathJax
+    # assets too (mathjax-config.js, mathjax-tex-svg.js).
+    try:
+        # 1.18.0: WebKit parses "previewer-res://mermaid.min.js"
+        # with the file name as the HOST - get_path() came back
+        # empty and every request died on "unknown asset". Parse
+        # the URI tail ourselves; host form and path form both
+        # resolve to the same single whitelisted name.
+        uri = request.get_uri() or ""
+        tail = uri.split("://", 1)[1] if "://" in uri else ""
+        name = tail.lstrip("/").split("?", 1)[0].split("#", 1)[0]
+        if name not in (_MERMAID_VENDOR, _MATHJAX_CONFIG,
+                        _MATHJAX_VENDOR):
+            raise ValueError("unknown asset: %s" % name)
+        with open(os.path.join(_MERMAID_ASSET_DIR, name),
+                  "rb") as fh:
+            data = fh.read(_MERMAID_ASSET_CAP)
+        stream = Gio.MemoryInputStream.new_from_data(data, None)
+        request.finish(stream, len(data), "text/javascript")
+        dbg("text/_mermaid_serve: served %s (%d bytes)"
+            % (name, len(data)))
+    except Exception as e:
+        dbg("text/_mermaid_serve: suppressed: %s" % e)
+        try:
+            data = b"/* previewer-res: asset unavailable */"
+            stream = Gio.MemoryInputStream.new_from_data(data, None)
+            request.finish(stream, len(data), "text/javascript")
+        except Exception as e2:
+            dbg("text/_mermaid_serve: finish failed: %s" % e2)
+
+
+# → REF TXT-MERMAID-1
+def _mermaid_register_scheme():
+    # F87: one-shot registration on the default web context; a
+    # missing vendor file only means the fallback shows the diagram
+    # source - it must never break the preview.
+    if _MERMAID_STATE["registered"]:
+        return True
+    try:
+        ctx = WebKit2.WebContext.get_default()
+        ctx.register_uri_scheme(_MERMAID_SCHEME, _mermaid_serve)
+        _MERMAID_STATE["registered"] = True
+        dbg("text/mermaid: scheme %s registered"
+            % _MERMAID_SCHEME)
+        return True
+    except Exception as e:
+        dbg("text/mermaid: scheme registration suppressed: %s" % e)
+        return False
 
 
 # → REF TXT-DOC-110
@@ -991,7 +1095,12 @@ def _md_html_wikilink(m):
 # → REF TXT-DOC-110
 def _md_html_extras(markup, base_dir=None):
     # Obsidian dialect and Pandoc sub/sup on the RENDERED html –
-    # the code-split keeps <pre>/<code> segments untouched.
+    # the code-split keeps <pre>/<code> segments untouched, and
+    # since 1.19.1 the md-math containers as well: the ^...^ and
+    # ~...~ rules must never reach into TeX content (a formula with
+    # two carets on one line was split by a <sup> tag, and MathJax
+    # - which scans text nodes per element - no longer found the
+    # closing $$ delimiter, so block math stayed raw text).
     parts = _MD_HTML_CODE_RE.split(markup)
 
     def _embed(m):
@@ -1100,15 +1209,20 @@ def _md_html_highlight(body, dark):
 
 
 # → REF TXT-DOC-110
+# B21: this CSS goes through %-string formatting (border, codebg,
+# mark, link) – a literal percent sign must be escaped as %% (the
+# img max-width rule); raw % killed preview AND print in 1.15.2.
 _MD_HTML_CSS = (
     "body{margin:12px;line-height:1.45;}"
     "h1,h2{border-bottom:1px solid %(border)s;padding-bottom:3px;}"
     "a{color:%(link)s;}"
     "code,pre,kbd{font-family:monospace;}"
-    "code{background:%(codebg)s;border-radius:3px;padding:1px 4px;}"
+    "code{background:%(codebg)s;border-radius:3px;padding:1px 4px;"
+    "overflow-wrap:anywhere;}"
     "pre{background:%(codebg)s;border-radius:6px;padding:8px;"
-    "overflow-x:auto;}"
+    "white-space:pre-wrap;overflow-wrap:anywhere;}"
     "pre code{background:none;padding:0;}"
+    "img{max-width:100%%;height:auto;}"
     "kbd{border:1px solid %(border)s;border-radius:3px;"
     "padding:0 4px;background:%(codebg)s;}"
     "blockquote{border-left:3px solid %(border)s;margin-left:0;"
@@ -1151,7 +1265,31 @@ def _md_html_color(c):
 
 
 # → REF TXT-DOC-110
-def _md_html_shell(body, bg, fg, dark, size_px):
+# B17: the WebView default font is a serif fallback – preview and
+# print follow the GTK theme font instead (sans-serif fallback).
+_MD_FONT_CACHE = None
+
+
+def _md_font_family():
+    global _MD_FONT_CACHE
+    if _MD_FONT_CACHE is None:
+        fam = ""
+        try:
+            fam = Gtk.Settings.get_default().get_property(
+                "gtk-font-name") or ""
+        except Exception:
+            fam = ""
+        fam = re.sub(r"\s+[\d.]+$", "", fam.strip()).strip()
+        if fam:
+            _MD_FONT_CACHE = ("'" + fam.replace("'", "")
+                              + "',sans-serif")
+        else:
+            _MD_FONT_CACHE = "sans-serif"
+    return _MD_FONT_CACHE
+
+
+def _md_html_shell(body, bg, fg, dark, size_px, extra_css="",
+                   mermaid=False, mathjax=False):
     fgc = "%d,%d,%d" % (int(round(fg.red * 255)),
                         int(round(fg.green * 255)),
                         int(round(fg.blue * 255)))
@@ -1164,35 +1302,75 @@ def _md_html_shell(body, bg, fg, dark, size_px):
     }
     css += "body{background:%s;color:%s;}" % (_md_html_color(bg),
                                               _md_html_color(fg))
+    css += "body{font-family:%s;}" % _md_font_family()
     if size_px:
         css += "body{font-size:%dpx;}" % size_px
-    return ("<!DOCTYPE html><html><head>"
-            "<meta charset='utf-8'>"
+    if extra_css:
+        css += extra_css
+    head = "<meta charset='utf-8'>"
+    if mermaid or mathjax:
+        # F87: with JavaScript allowed, the CSP is the real gate -
+        # subresource loads never reach the navigation policy (B27
+        # lesson). Only the bundled vendor scripts may run, styles
+        # stay inline (theme CSS), images local or data: URIs -
+        # remote images are blocked in script mode (consistent
+        # with F84).
+        head += ("<meta http-equiv=\"Content-Security-Policy\" "
+                 "content=\"default-src 'none'; script-src "
+                 "previewer-res:; style-src 'unsafe-inline'; "
+                 "img-src file: data:; font-src data:\">")
+    if mermaid:
+        head += ("<script src='previewer-res://mermaid.min.js'>"
+                 "</script>")
+        css += ".mermaid{text-align:center;}"
+    if mathjax:
+        # F89: the config file must load BEFORE the engine (it
+        # carries the delimiters and the done marker); inline
+        # scripts are CSP-blocked, so it ships as a vendor file.
+        head += ("<script src='previewer-res://mathjax-config.js'>"
+                 "</script>")
+        head += ("<script src='previewer-res://mathjax-tex-svg.js'>"
+                 "</script>")
+    return ("<!DOCTYPE html><html><head>%s"
             "<style>%s</style></head><body>%s</body></html>"
-            % (css, body))
+            % (head, css, body))
 
 
 # → REF TXT-DOC-110
 def _markdown_html(text, base_dir=None, bg=None, fg=None, dark=False,
-                   size_px=0):
+                   size_px=0, extra_css="", mermaid=False,
+                   mathjax=False):
     # F83: markdown-it-py renders the document to HTML, the Obsidian
     # dialect, local images, code colors and the theme land on top –
-    # WebKit only displays the result.
+    # WebKit only displays the result. F85: extra_css carries the
+    # print additions (@page margins). F87: mermaid=True turns
+    # ```mermaid fences into mermaid divs and arms the previewer-res:
+    # script plus the CSP - opt-in setting, preview AND print
+    # (1.18.0, F88). F89: mathjax=True arms the MathJax vendor
+    # scripts and passes the flag to the math render rules via env.
     if _MDIT_HTML is None:
         raise RuntimeError("markdown-it-py missing")
     env = {}
+    env["mathjax"] = bool(mathjax)
     tokens = _MDIT_HTML.parse(text)
     _md_html_callouts(tokens)
     body = _MDIT_HTML.renderer.render(tokens, _MDIT_HTML.options,
                                       env)
     body = _md_html_extras(body, base_dir)
+    if mermaid:
+        body = _md_mermaid_body(body)
     body = _md_html_highlight(body, dark)
-    return _md_html_shell(body, bg, fg, dark, size_px)
+    return _md_html_shell(body, bg, fg, dark, size_px, extra_css,
+                          mermaid=mermaid, mathjax=mathjax)
 
 
 # F83: a SECOND engine for the HTML preview – html=True passes the
 # raw HTML of the document through (kbd, br, details), tasklists
 # renders the checkboxes. The Pango engine above stays untouched.
+# 1.19.2 (B30): breaks=True renders a single line break inside a
+# paragraph as <br> - CommonMark would collapse it into a space,
+# but the Pango paths and Obsidian keep the line ending, and files
+# written without blank lines turned into one continuous block.
 _MDIT_HTML = None
 if HAVE_MDIT:
     tasklists_plugin = None
@@ -1202,9 +1380,11 @@ if HAVE_MDIT:
         dbg("text/module-level: tasklists missing (%s)" % e)
     try:
         if HAVE_LINKIFY:
-            _MDIT_HTML = MarkdownIt("gfm-like", {"html": True})
+            _MDIT_HTML = MarkdownIt("gfm-like",
+                                    {"html": True, "breaks": True})
         else:
-            _MDIT_HTML = MarkdownIt("commonmark", {"html": True})
+            _MDIT_HTML = MarkdownIt("commonmark",
+                                    {"html": True, "breaks": True})
             _MDIT_HTML.enable(["table", "strikethrough"])
         _MDIT_HTML.use(front_matter_plugin)
         _MDIT_HTML.use(footnote_plugin)
@@ -1255,6 +1435,164 @@ def _html_to_text(text):
     text = re.sub(r"[ \t]+", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
+
+
+# → REF TXT-EML-HTML-1
+# F86: EML HTML body – sanitizing and CID resolution. Mail HTML is
+# UNTRUSTED: every remote reference (http/https in src/href/...,
+# CSS url(), meta refresh, <base>, <script>) is neutralized BEFORE
+# the document reaches WebKit – no network request can even start
+# (tracking pixels render as empty space). Inline images ride as
+# data: URIs resolved from the cid: map.
+
+_EML_CID_TOTAL_CAP = 24 * 1024 * 1024   # R4: cap for all inline parts together
+
+
+def _eml_cid_map(msg):
+    cidmap = {}
+    total = 0
+    try:
+        for part in msg.walk():
+            cid = part.get("Content-ID")
+            if not cid:
+                continue
+            cid = str(cid).strip().strip("<>").strip()
+            if not cid:
+                continue
+            try:
+                payload = part.get_payload(decode=True)
+            except Exception:
+                payload = None
+            if not payload:
+                continue
+            total += len(payload)
+            if total > _EML_CID_TOTAL_CAP:
+                dbg("text/_eml_cid_map: inline cap reached")
+                break
+            try:
+                mime = part.get_content_type() or "application/octet-stream"
+            except Exception:
+                mime = "application/octet-stream"
+            cidmap[cid.lower()] = (mime, payload)
+    except Exception as e:
+        dbg("text/_eml_cid_map: suppressed: %s" % e)
+    return cidmap
+
+
+def _eml_cid_sub(match, cidmap):
+    attr = match.group(1)
+    quote = match.group(2)
+    cid = match.group(3)
+    entry = cidmap.get(cid.strip().lower())
+    if entry is None:
+        # Unknown inline part: a transparent placeholder instead of
+        # a broken-image icon.
+        return (attr + "=" + quote + "data:image/gif;base64,"
+                "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                + quote)
+    mime, payload = entry
+    return (attr + "=" + quote + "data:" + mime + ";base64,"
+            + base64.b64encode(payload).decode("ascii") + quote)
+
+
+# → REF TXT-EML-HTML-1
+def _eml_html_body(msg):
+    # F86: the best HTML body part, decoded – None when the
+    # mail has no HTML body. B28: module-level function – the
+    # panel selftest imports it directly (→ REF TXT-EML-HTML-1).
+    part = None
+    try:
+        part = msg.get_body(preferencelist=("html",))
+    except Exception:
+        part = None
+    if part is None:
+        return None
+    try:
+        ctype = (part.get_content_type() or "").lower()
+        text = part.get_content()
+    except Exception:
+        try:
+            raw = part.get_payload(decode=True)
+            text = raw.decode(part.get_content_charset() or "utf-8",
+                              "replace") if raw else ""
+        except Exception as e:
+            dbg("text/_eml_html_body: decode failed: %s" % e)
+            return None
+    if "html" not in ctype or not text.strip():
+        return None
+    return text
+
+
+def _eml_html_sanitize(html, cidmap=None):
+    # 1) dead markup first: scripts, meta refresh, <base>, and the
+    # subresource vectors iframe/object/embed (B27: a
+    # data:text/html iframe or an <object data> would load remotely
+    # BENEATH the attribute filter – the elements go entirely).
+    text = re.sub(r"(?is)<(script)\b[^>]*>.*?</\1>", " ", html)
+    text = re.sub(r"(?is)<(iframe|object|embed)\b[^>]*>.*?</\1>",
+                  " ", text)
+    text = re.sub(r"(?is)<(iframe|object|embed)\b[^>]*/?>", " ", text)
+    text = re.sub(r"(?is)<meta[^>]+http-equiv\s*=\s*[\"']?refresh"
+                  r"[^>]*>", " ", text)
+    text = re.sub(r"(?is)<base\b[^>]*>", " ", text)
+    # 2) inline images: cid: -> data: URIs (before the remote pass,
+    # both go over the same attribute pattern; xlink:href covers
+    # SVG <use>/<image>, data covers <object> leftovers).
+    if cidmap:
+        text = re.sub(
+            r"(?is)\b(src|href|background|poster|srcset|xlink:href|data)"
+            r"\s*=\s*([\"'])cid:([^\"']+)\2",
+            lambda m: _eml_cid_sub(m, cidmap), text)
+    # 3) remote AND local references in attributes (quoted): http(s)
+    # plus file/ftp – mail HTML never touches the local disk – and
+    # data: EXCEPT data:image/ (embedded images are legitimate).
+    # srcset carries SEVERAL candidates – one blocked scheme
+    # anywhere empties the whole attribute (B27).
+    text = re.sub(
+        r"(?is)\b(src|href|background|poster|srcset|action|formaction"
+        r"|xlink:href|data)\s*=\s*([\"'])[^\"']*"
+        r"(https?:|file:|ftp:|data:(?!image/))[^\"']*\2",
+        r"\1=\2\2", text)
+    text = re.sub(
+        r"(?is)\b(src|href|background|poster|srcset|action|formaction"
+        r"|xlink:href|data)\s*=\s*(https?:|file:|ftp:|data:(?!image/))"
+        r"[^\s>]+", r'\1=""', text)
+    # 4) remote CSS: url() with absolute or protocol-relative
+    # targets plus data:text/ payloads (a data:text/css stylesheet
+    # could smuggle an @import past the attribute filter as base64),
+    # and @import statements as a whole (B27).
+    text = re.sub(r"(?i)url\(\s*[\"']?\s*(https?:|file:|ftp:)"
+                  r"[^)\"']*[\"']?\s*\)", "url()", text)
+    text = re.sub(r"(?i)url\(\s*[\"']?\s*//[^)\"']*[\"']?\s*\)",
+                  "url()", text)
+    text = re.sub(r"(?i)url\(\s*[\"']?\s*data:text/"
+                  r"[^)\"']*[\"']?\s*\)", "url()", text)
+    text = re.sub(r"(?is)@import[^;]*(;|$)", " ", text)
+    return text
+
+
+def _eml_html_doc(html, extra_css=""):
+    # F86: the mail HTML renders AS THE MAIL built it – on white
+    # ground (mails are designed for a light background), with the
+    # sanitized body embedded in a minimal shell. A full-document
+    # mail keeps its own <html>/<head>; the shell CSS is injected
+    # before </head> in that case.
+    css = ("body{background:#ffffff;color:#000000;}"
+           "img,table{max-width:100%;height:auto;}"
+           "p,li,td,th,dd,dt{overflow-wrap:anywhere;}"
+           "pre{white-space:pre-wrap;overflow-wrap:anywhere;}")
+    if extra_css:
+        css += extra_css
+    style = "<style>" + css + "</style>"
+    if re.search(r"(?i)<html[\s>]", html):
+        if re.search(r"(?i)</head\s*>", html):
+            return re.sub(r"(?i)</head\s*>", style + "</head>",
+                          html, count=1)
+        return re.sub(r"(?i)(<html[^>]*>)",
+                      lambda m: m.group(1) + style, html, count=1)
+    return ("<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+            + style + "</head><body>" + html + "</body></html>")
+
 
 # --- E-books: EPUB, FictionBook, MOBI (stdlib only) -------------------------
 
@@ -1929,6 +2267,21 @@ _FONT_STATE = {"tmpdir": None, "added": set(), "copies": []}
 _FONT_COPY_LIMIT = 64
 # F11: collection cap – more faces would flood the preview.
 _TTC_FACE_CAP = 8
+# B26: font files are < 50 MB in practice – a larger "font" is not
+# worth the memory (the read in _font_faces is capped accordingly).
+_FONT_READ_CAP = 64 * 1024 * 1024
+# B25: per-table inflate cap for WOFF1 – a lying olen (a few KB of
+# stream declaring gigabytes) must not allocate the difference.
+_WOFF_TABLE_CAP = 64 * 1024 * 1024
+
+
+# → REF TXT-FONT-4
+def _zlib_decompress_capped(data, expected):
+    # B25: bounded inflate – the decompressor stops at
+    # expected+1 bytes, the length check in _woff1_to_sfnt rejects
+    # everything that does not match exactly; zlib.error (corrupt
+    # stream) propagates like zlib.decompress did.
+    return zlib.decompressobj().decompress(data, max(expected, 1) + 1)
 
 
 # → REF TXT-DOC-99
@@ -1952,7 +2305,9 @@ def _woff1_to_sfnt(data):
             raise ValueError("WOFF table out of range")
         raw = data[toff:toff + clen]
         if clen != olen:
-            raw = zlib.decompress(raw)
+            if olen > _WOFF_TABLE_CAP:
+                raise ValueError("WOFF table too large")
+            raw = _zlib_decompress_capped(raw, olen)
         if len(raw) != olen:
             raise ValueError("WOFF table broken")
         tables.append((tag, cks, raw))
@@ -2029,8 +2384,12 @@ def _sfnt_face_names(data, offset):
 # → REF TXT-DOC-42
 def _font_faces(path):
     # F11: WOFF1 rebuilt to sfnt, collections list EVERY face.
+    # B26: the read is capped – a multi-GB "font" file must not
+    # land in memory in one piece.
     with open(path, "rb") as fh:
-        data = fh.read()
+        data = fh.read(_FONT_READ_CAP + 1)
+    if len(data) > _FONT_READ_CAP:
+        raise ValueError("font file too large (cap 64 MB)")
     if len(data) < 12:
         raise ValueError("file too small")
     tag = data[0:4]
@@ -2831,6 +3190,32 @@ def _sqlite_data(path):
 _PRINT_TEXT_EXTS = (".md", ".markdown", ".eml")
 
 
+def _print_page_setup_a4(margin_mm=15):
+    # B23: shared A4 preset for BOTH text print paths (WebKit and
+    # Pango) - explicit paper and defined margins instead of the
+    # platform defaults (B19, now defined in one place). F87: the
+    # margin is configurable in the settings - ONE value for all
+    # four sides, 3-50 mm, default 15; the office/PDF print keeps
+    # the document's own layout (B23 untouched).
+    try:
+        m = int(margin_mm)
+    except Exception:
+        m = 15
+    if not 3 <= m <= 50:
+        m = 15
+    ps = Gtk.PageSetup()
+    # GTK_PAPER_NAME_A4 is "iso_a4"; getattr because the constant
+    # is not guaranteed to be exported to Python.
+    ps.set_paper_size(Gtk.PaperSize.new(
+        getattr(Gtk, "PAPER_NAME_A4", "iso_a4")))
+    ps.set_orientation(Gtk.PageOrientation.PORTRAIT)
+    ps.set_top_margin(m, Gtk.Unit.MM)
+    ps.set_bottom_margin(m, Gtk.Unit.MM)
+    ps.set_left_margin(m, Gtk.Unit.MM)
+    ps.set_right_margin(m, Gtk.Unit.MM)
+    return ps
+
+
 class TextRendererMixin:
 
     # --- Shared helpers for text views (audit 0.9.1): TextView building
@@ -2925,16 +3310,38 @@ class TextRendererMixin:
             dbg("text/_render_markdown_html: font size suppressed:"
                 " %s" % e)
         base_dir = os.path.dirname(path) or "."
+        # F87: Mermaid is an opt-in - the scheme is registered once
+        # and JavaScript in the webview stays OFF unless the user
+        # enabled the setting; without it the fences stay code
+        # blocks (previous behavior, byte-identical pipeline).
+        mermaid = bool(getattr(self, "_conf_mermaid_render", False))
+        # F89: MathJax is an opt-in like Mermaid - same scheme, same
+        # CSP, JavaScript only when enabled.
+        mathjax = bool(getattr(self, "_conf_mathjax_render", False))
+        if mermaid or mathjax:
+            _mermaid_register_scheme()
         doc = _markdown_html(text, base_dir=base_dir, bg=bg, fg=fg,
-                             dark=dark, size_px=size_px)
+                             dark=dark, size_px=size_px,
+                             mermaid=mermaid, mathjax=mathjax)
         view = WebKit2.WebView()
+        # 1.19.3 (B32): paint the theme background BEFORE any
+        # document arrives - the webview default is white, which
+        # flashed hard in dark themes until the loaded body css
+        # applied. The eml preview keeps its white ground (F86
+        # decision: mails are designed for a light background),
+        # the print webviews are offscreen.
+        try:
+            view.set_background_color(bg)
+        except Exception as e:
+            dbg("text/_render_markdown_html: background color"
+                " suppressed: %s" % e)
         # 1.13.1 (B15): set_property instead of the setter methods –
         # the GIR names differ between WebKit builds (deploy
         # feedback: 'Settings' object has no attribute
         # 'set_javascript_enabled').
         try:
             view.get_settings().set_property("enable-javascript",
-                                             False)
+                                             mermaid or mathjax)
         except Exception as e:
             dbg("text/_render_markdown_html: settings suppressed:"
                 " %s" % e)
@@ -2959,8 +3366,10 @@ class TextRendererMixin:
         view.load_html(doc, base_uri)
         if truncated:
             pack_hint(self._content, _("Preview trimmed (long file)."))
-        dbg("text/_render_markdown_html: %d bytes html%s"
-            % (len(doc), " (trimmed)" if truncated else ""))
+        dbg("text/_render_markdown_html: %d bytes html%s%s%s"
+            % (len(doc), " (trimmed)" if truncated else "",
+               " (mermaid on)" if mermaid else "",
+               " (mathjax on)" if mathjax else ""))
 
     # → REF TXT-DOC-110
     def _md_webview_policy(self, view, decision, decision_type):
@@ -3038,10 +3447,21 @@ class TextRendererMixin:
         pack_meta_grid(rows, self._content, bold_keys=True,
                        italic_values=True)
 
-        body = self._eml_body(msg)
-        # F54: mails WITHOUT text render like a mail with text (user
-        # request) – the body area is always built.
-        self._text_view(body)
+        # F86: HTML mails render through the WebKit pipeline
+        # (sanitized, cid: images inline); plain mails keep the
+        # text view (→ REF TXT-EML-HTML-1).
+        html = None
+        if HAVE_WEBKIT:
+            html = _eml_html_body(msg)
+        if html is not None:
+            cidmap = _eml_cid_map(msg)
+            doc = _eml_html_doc(_eml_html_sanitize(html, cidmap))
+            self._eml_render_html(doc)
+        else:
+            body = self._eml_body(msg)
+            # F54: mails WITHOUT text render like a mail with text (user
+            # request) – the body area is always built.
+            self._text_view(body)
         att_rows = _eml_attachment_rows(msg)
         if att_rows:
             # F54: attachments with name and size plus an
@@ -3086,6 +3506,109 @@ class TextRendererMixin:
             except Exception:
                 text = ""
         return text[:MAX_TEXT_BYTES]
+
+    # → REF TXT-EML-HTML-1
+    def _eml_render_html(self, doc):
+        # F86: the sanitized mail HTML in a webview – same rules as
+        # the markdown preview (F83): JavaScript/plugins off, own
+        # policy handler (F84: NOTHING navigates), no base_uri
+        # (about:blank) – remote references are already gone from
+        # the markup, so nothing can load from the network.
+        view = WebKit2.WebView()
+        try:
+            view.get_settings().set_property("enable-javascript", False)
+            view.get_settings().set_property("enable-plugins", False)
+        except Exception as e:
+            dbg("text/_eml_render_html: settings suppressed: %s" % e)
+        view.connect("decide-policy", self._eml_webview_policy)
+        view.set_hexpand(True)
+        view.set_vexpand(True)
+        self._content.pack_start(view, True, True, 0)
+        view.load_html(doc, None)
+        dbg("text/_eml_render_html: %d bytes html" % len(doc))
+
+    # → REF TXT-EML-HTML-1
+    def _eml_webview_policy(self, view, decision, decision_type):
+        # F86: mail HTML is untrusted – ONLY the programmatic load
+        # and same-document anchor jumps (about:blank) proceed;
+        # EVERY other navigation (link click, meta refresh, form)
+        # is ignored (F84: dead links, no way out).
+        try:
+            if decision_type in (
+                    WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                    WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+                uri = ""
+                try:
+                    uri = (decision.get_navigation_action()
+                           .get_request().get_uri()) or ""
+                except Exception:
+                    uri = ""
+                if uri.startswith("about:blank"):
+                    try:
+                        decision.use()
+                    except Exception as e:
+                        dbg("text/_eml_webview_policy: use"
+                            " suppressed: %s" % e)
+                else:
+                    dbg("text/_eml_webview_policy: blocked: %s"
+                        % (uri or "?"))
+                    try:
+                        decision.ignore()
+                    except Exception as e:
+                        dbg("text/_eml_webview_policy: ignore"
+                            " suppressed: %s" % e)
+                return True
+        except Exception as e:
+            dbg("text/_eml_webview_policy: suppressed: %s" % e)
+        return False
+
+    # → REF TXT-EML-HTML-1
+    def _eml_print_html(self, path):
+        # F86: print an HTML mail through the SAME WebKit pipeline
+        # as the Markdown print (TXT-PRINT-2) – sanitized mail HTML
+        # (no remote references, cid: images as data: URIs) in
+        # print clothing; the shared _md_print_loaded opens the
+        # print dialog with the A4/15 mm preset (B19/B23/B24).
+        # Returns True when this path took over, False to fall back
+        # to the Pango text print.
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+            msg = email.message_from_bytes(raw, policy=policy.default)
+        except Exception as e:
+            dbg("text/_eml_print_html: open failed: %s" % e)
+            return False
+        html = _eml_html_body(msg)
+        if html is None or not html.strip():
+            return False
+        cidmap = _eml_cid_map(msg)
+        body = _eml_html_sanitize(html, cidmap)
+        doc = _eml_html_doc(
+            body,
+            extra_css="body{margin:0;padding:0;}"
+                      "h1,h2,h3,h4,h5,h6{break-after:avoid;}"
+                      "p,li,pre,table,blockquote,img{break-inside:avoid;}"
+                      "p{orphans:3;widows:3;}")
+        view = WebKit2.WebView()
+        view.set_size_request(800, 600)
+        # F88: EML documents never contain mermaid divs - reset the
+        # count so a stale value from a previous Markdown print
+        # cannot make the dialog wait for an SVG swap that will
+        # never happen. F89: same for the MathJax poll count.
+        self._md_print_mermaid = 0
+        self._md_print_mathjax = 0
+        try:
+            view.get_settings().set_property("enable-javascript", False)
+            view.get_settings().set_property("enable-plugins", False)
+        except Exception as e:
+            dbg("text/_eml_print_html: settings suppressed: %s" % e)
+        self._md_print_view = view
+        self._md_print_op = None
+        view.connect("load-changed", self._md_print_loaded)
+        view.connect("decide-policy", self._eml_webview_policy)
+        view.load_html(doc, None)
+        dbg("text/_eml_print_html: %d bytes html" % len(doc))
+        return True
 
     # → REF TXT-DOC-93
     def _pack_eml_attachments(self, path, rows):
@@ -3219,17 +3742,39 @@ class TextRendererMixin:
     # → REF TXT-PRINT-1
     def _print_text_document(self, path):
         # F78: print button for Markdown and EML – the GTK print
-        # dialog opens for the preview text itself: Markdown as
-        # Pango markup, EML as header block plus body, both paginated
-        # with a Pango layout (no external converter needed).
+        # dialog opens for the preview text itself: Markdown via the
+        # WebKit HTML pipeline (F85, Pango markup only as fallback),
+        # EML as header block plus body, both paginated (WebKit
+        # paginates its HTML itself, the Pango path uses a layout).
         if not HAVE_PANGOCAIRO:
             dbg("text/_print_text_document: no PangoCairo")
             return
         lower = path.lower()
         if lower.endswith(".eml"):
+            # F86: an HTML mail prints through the WebKit pipeline
+            # (same as Markdown, TXT-PRINT-2); the Pango text print
+            # below stays the fallback (plain mails, no WebKit, or
+            # any error).
+            if HAVE_WEBKIT and self._eml_print_html(path):
+                return
             text = self._print_eml_text(path)
             markup = None
         else:
+            # F85: print Markdown through the SAME WebKit HTML
+            # pipeline as the preview (user report: since the
+            # markdown-it switch the print showed raw markdown).
+            # With the "legacy" switch, without WebKit or on any
+            # error the Pango print below stays the fallback.
+            engine = "markdown-it"
+            try:
+                engine = getattr(self, "_conf_markdown_engine",
+                                 "markdown-it") or "markdown-it"
+            except Exception:
+                pass
+            if (engine != "legacy" and HAVE_WEBKIT
+                    and _MDIT_HTML is not None
+                    and self._md_print_html(path)):
+                return
             try:
                 text, _trunc = self._read_text_file(path)
             except Exception as e:
@@ -3249,6 +3794,26 @@ class TextRendererMixin:
             return
         op = Gtk.PrintOperation()
         op.set_job_name("nemo-previewer – " + os.path.basename(path))
+        # B23: EML (and the Markdown fallback) print with the same
+        # A4 preset as the WebKit path - defined margins instead of
+        # the platform defaults; since F87 the margin comes from the
+        # settings (one value for all four sides).
+        try:
+            mm = getattr(self, "_conf_print_margin_mm", 15)
+            ps = _print_page_setup_a4(mm)
+            # B24: Gtk.PrintOperation has NO page-setup property
+            # (that is the WebKit2.PrintOperation name) – the
+            # documented GTK3 API is set_default_page_setup().
+            op.set_default_page_setup(ps)
+            op.set_property("print-settings", Gtk.PrintSettings())
+            dbg("text/_print_text_document: page setup %s,"
+                " %.0f x %.0f mm, margins %d mm"
+                % (ps.get_paper_size().get_display_name(),
+                   ps.get_paper_width(Gtk.Unit.MM),
+                   ps.get_paper_height(Gtk.Unit.MM), mm))
+        except Exception as e:
+            dbg("text/_print_text_document: page setup suppressed:"
+                " %s" % e)
         data = (text, markup)
         op.connect("begin-print", self._print_text_begin, data)
         op.connect("draw-page", self._print_text_draw_page, data)
@@ -3346,6 +3911,306 @@ class TextRendererMixin:
         cr = context.get_cairo_context()
         cr.move_to(0, -page_nr * context.get_height())
         PangoCairo.show_layout(cr, layout)
+
+    # → REF TXT-PRINT-2
+    def _md_print_document(self, path, text):
+        # F85: the preview HTML in print clothing – white paper,
+        # black text (light Pygments style), @page margins; the B12
+        # size applies when absolute, otherwise a print default.
+        bg = Gdk.RGBA()
+        bg.parse("#ffffff")
+        fg = Gdk.RGBA()
+        fg.parse("#000000")
+        size_px = 0
+        try:
+            fd = effective_text_font("9")
+            if fd is not None and fd.get_size_is_absolute():
+                size = fd.get_size()
+                if size > 0:
+                    size_px = int(round(float(size) / Pango.SCALE))
+        except Exception as e:
+            dbg("text/_md_print_document: font size suppressed:"
+                " %s" % e)
+        if not size_px:
+            size_px = 13
+        base_dir = os.path.dirname(path) or "."
+        # B17: the page margins come ONLY from the print dialog's
+        # page setup (set in _md_print_loaded) – no @page rule, it
+        # would stack on top. Break rules keep headings with their
+        # text and stop elements from being cut mid-block. B20:
+        # tables and long words never grow past the sheet edge –
+        # overflowing content is simply clipped when printed.
+        # F88: the print follows the preview opt-in - with the
+        # setting on, the fences become mermaid divs and the vendor
+        # script is armed (_md_print_html enables JavaScript and
+        # waits for the SVG swap); diagrams never split across
+        # pages. F89: the same applies to TeX formulas (MathJax).
+        mermaid = bool(getattr(self, "_conf_mermaid_render", False))
+        mathjax = bool(getattr(self, "_conf_mathjax_render", False))
+        extra_css = ("body{margin:0;padding:0;}"
+                     "h1,h2,h3,h4,h5,h6{break-after:"
+                     "avoid;page-break-after:avoid;}"
+                     "p,li,pre,table,blockquote,img,"
+                     ".md-callout{break-inside:avoid;"
+                     "page-break-inside:avoid;}"
+                     "p{orphans:3;widows:3;}"
+                     "table{max-width:100%;}"
+                     "p,li,td,th,dd,dt{overflow-wrap:"
+                     "anywhere;}")
+        if mermaid:
+            extra_css += (".mermaid{break-inside:avoid;"
+                          "page-break-inside:avoid;}")
+        if mathjax:
+            extra_css += ("mjx-container[display=\"true\"]"
+                          "{break-inside:avoid;"
+                          "page-break-inside:avoid;}")
+        return _markdown_html(text, base_dir=base_dir, bg=bg, fg=fg,
+                              dark=False, size_px=size_px,
+                              extra_css=extra_css, mermaid=mermaid,
+                              mathjax=mathjax)
+
+    # → REF TXT-PRINT-2
+    def _md_print_html(self, path):
+        # F85: print Markdown through the SAME WebKit HTML pipeline
+        # as the preview (user report: since the markdown-it switch
+        # the print showed raw markdown). A print-styled document
+        # (white paper, black text, page margins) loads into an
+        # offscreen webview; once loaded, the WebKit print operation
+        # opens the GTK print dialog. Returns True when this path
+        # took over, False to fall back to the Pango print. The view
+        # and operation stay referenced on self until the print
+        # finishes – the garbage collector must never kill them
+        # mid-print.
+        try:
+            text, _trunc = self._read_text_file(path)
+        except Exception as e:
+            dbg("text/_md_print_html: read failed: %s" % e)
+            return False
+        if not text.strip():
+            return False
+        try:
+            doc = self._md_print_document(path, text)
+        except Exception as e:
+            dbg("text/_md_print_html: document failed: %s" % e)
+            return False
+        # F88: the print webview follows the preview opt-in - with
+        # the setting on, JavaScript runs ONLY here (the vendor
+        # scripts via previewer-res:, CSP armed in the document) and
+        # the dialog waits for the rendering (_md_print_loaded).
+        self._md_print_mermaid = doc.count('<div class="mermaid">')
+        # F89: the MathJax poll count - the md-math containers the
+        # render rules emitted; a document without any delimiter
+        # prints immediately (no poll, no delay).
+        self._md_print_mathjax = (
+            doc.count('class="md-math"')
+            if bool(getattr(self, "_conf_mathjax_render", False))
+            else 0)
+        if self._md_print_mermaid or self._md_print_mathjax:
+            _mermaid_register_scheme()
+        view = WebKit2.WebView()
+        view.set_size_request(800, 600)
+        try:
+            view.get_settings().set_property(
+                "enable-javascript",
+                bool(self._md_print_mermaid
+                     or self._md_print_mathjax))
+            view.get_settings().set_property("enable-plugins", False)
+        except Exception as e:
+            dbg("text/_md_print_html: settings suppressed: %s" % e)
+        self._md_print_view = view
+        self._md_print_op = None
+        view.connect("load-changed", self._md_print_loaded)
+        base_uri = None
+        try:
+            base_uri = GLib.filename_to_uri(
+                os.path.dirname(path) or ".") + "/"
+        except Exception:
+            base_uri = None
+        view.load_html(doc, base_uri)
+        dbg("text/_md_print_html: %d bytes html%s%s"
+            % (len(doc),
+               (", %d mermaid div(s)" % self._md_print_mermaid)
+               if self._md_print_mermaid else "",
+               (", %d math container(s)" % self._md_print_mathjax)
+               if self._md_print_mathjax else ""))
+        return True
+
+    # → REF TXT-PRINT-2
+    def _md_print_loaded(self, view, event):
+        # F85: when the print document has fully loaded, open the
+        # GTK print dialog from an idle callback (run_dialog runs
+        # its own nested main loop). F88: with mermaid divs in the
+        # document, a bounded poll first waits for the vendor
+        # script to swap them for SVGs - the print must not catch
+        # the escaped source text. F89: the same pattern waits for
+        # MathJax (md-math containers).
+        if event != WebKit2.LoadEvent.FINISHED:
+            return
+        if getattr(self, "_md_print_mermaid", 0) > 0:
+            self._md_print_ticks = 0
+            GLib.timeout_add(200, self._md_print_wait_mermaid, view)
+            return
+        if getattr(self, "_md_print_mathjax", 0) > 0:
+            self._md_print_ticks = 0
+            GLib.timeout_add(200, self._md_print_wait_mathjax, view)
+            return
+        self._md_print_start(view)
+
+    # → REF TXT-PRINT-2
+    def _md_print_wait_mermaid(self, view):
+        # F88: one poll step - ask the page whether every mermaid
+        # div carries its SVG yet; bounded at ~4 s (27 x 150 ms),
+        # on timeout the document prints as loaded (the fence
+        # source is the graceful degradation, never a hang).
+        self._md_print_ticks = getattr(self, "_md_print_ticks", 0) + 1
+        try:
+            view.run_javascript(
+                "document.querySelectorAll('.mermaid svg').length"
+                " >= %d" % self._md_print_mermaid,
+                None, self._md_print_mermaid_done)
+        except Exception as e:
+            dbg("text/_md_print_wait: check failed: %s" % e)
+            GLib.idle_add(self._md_print_start, view)
+        return False
+
+    # → REF TXT-PRINT-2
+    def _md_print_mermaid_done(self, view, result):
+        # F88: the poll answer - print when every div has its SVG
+        # or the bound is reached, whichever comes first.
+        ready = False
+        try:
+            val = view.run_javascript_finish(result).get_js_value()
+            ready = bool(val.to_boolean())
+        except Exception as e:
+            dbg("text/_md_print_wait: read failed: %s" % e)
+        if ready or getattr(self, "_md_print_ticks", 0) >= 27:
+            if not ready:
+                dbg("text/_md_print_wait: timeout after %d polls"
+                    % getattr(self, "_md_print_ticks", 0))
+            # F89: a document can carry mermaid divs AND math - the
+            # MathJax poll (if armed) runs after the mermaid poll.
+            if getattr(self, "_md_print_mathjax", 0) > 0:
+                self._md_print_ticks = 0
+                GLib.timeout_add(150, self._md_print_wait_mathjax,
+                                 view)
+                return False
+            GLib.idle_add(self._md_print_start, view)
+            return False
+        GLib.timeout_add(150, self._md_print_wait_mermaid, view)
+        return False
+
+    # → REF TXT-PRINT-2
+    def _md_print_wait_mathjax(self, view):
+        # F89: one poll step for MathJax - ask the page whether
+        # every md-math container carries its rendered mjx-container
+        # yet; bounded at ~4 s (27 x 150 ms), on timeout the
+        # document prints as loaded (the TeX source is the graceful
+        # degradation, never a hang).
+        self._md_print_ticks = getattr(self, "_md_print_ticks", 0) + 1
+        try:
+            view.run_javascript(
+                "document.querySelectorAll('mjx-container').length"
+                " >= %d" % self._md_print_mathjax,
+                None, self._md_print_mathjax_done)
+        except Exception as e:
+            dbg("text/_md_print_wait: check failed: %s" % e)
+            GLib.idle_add(self._md_print_start, view)
+        return False
+
+    # → REF TXT-PRINT-2
+    def _md_print_mathjax_done(self, view, result):
+        # F89: the MathJax poll answer - print when every md-math
+        # container is rendered or the bound is reached, whichever
+        # comes first.
+        ready = False
+        try:
+            val = view.run_javascript_finish(result).get_js_value()
+            ready = bool(val.to_boolean())
+        except Exception as e:
+            dbg("text/_md_print_wait: read failed: %s" % e)
+        if ready or getattr(self, "_md_print_ticks", 0) >= 27:
+            if not ready:
+                dbg("text/_md_print_wait: timeout after %d polls"
+                    % getattr(self, "_md_print_ticks", 0))
+            GLib.idle_add(self._md_print_start, view)
+            return False
+        GLib.timeout_add(150, self._md_print_wait_mathjax, view)
+        return False
+
+    # → REF TXT-PRINT-2
+    def _md_print_start(self, view):
+        # F85/F88: the print operation itself - explicit page setup
+        # (B19/B23/F87) and the dialog via idle (nested main loop).
+        try:
+            op = WebKit2.PrintOperation.new(view)
+        except Exception as e:
+            dbg("text/_md_print_loaded: operation failed: %s" % e)
+            self._md_print_view = None
+            return
+        self._md_print_op = op
+        op.connect("finished", self._md_print_finished)
+        # B19: explicit paper size and orientation – a bare page
+        # setup carries the platform default paper (locale and
+        # printer dependent) and the dialog then printed in
+        # whatever format it started with. A4 portrait with
+        # configurable margins is the preset (B23: one shared
+        # helper; F87: ONE margin value for all four sides from
+        # the settings); the user can change everything in the
+        # dialog.
+        try:
+            mm = getattr(self, "_conf_print_margin_mm", 15)
+            ps = _print_page_setup_a4(mm)
+            op.set_property("page-setup", ps)
+            op.set_property("print-settings", Gtk.PrintSettings())
+            dbg("text/_md_print_loaded: page setup %s, %.0f x %.0f mm,"
+                " margins %d mm" % (ps.get_paper_size().get_display_name(),
+                                    ps.get_paper_width(Gtk.Unit.MM),
+                                    ps.get_paper_height(Gtk.Unit.MM),
+                                    mm))
+        except Exception as e:
+            dbg("text/_md_print_loaded: page setup suppressed:"
+                " %s" % e)
+        GLib.idle_add(self._md_print_run, op)
+
+    # → REF TXT-PRINT-2
+    def _md_print_run(self, op):
+        # F85: the print dialog itself; on cancel the references
+        # are dropped here, on print the finished signal cleans up.
+        ok = False
+        try:
+            top = self.get_toplevel()
+            parent = top if isinstance(top, Gtk.Window) else None
+            # B19: compare against the enum instead of bool() –
+            # PRINT has the value 0, bool() would read it as
+            # cancelled and drop the references mid-print.
+            resp = op.run_dialog(parent)
+            ok = resp == WebKit2.PrintOperationResponse.PRINT
+            if ok:
+                # B19: log the setup the dialog actually chose –
+                # it replaces the preset and decides paper and
+                # margins for the whole print.
+                try:
+                    eff = op.get_property("page-setup")
+                    dbg("text/_md_print_run: printing %s, "
+                        "%.0f x %.0f mm"
+                        % (eff.get_paper_size().get_display_name(),
+                           eff.get_paper_width(Gtk.Unit.MM),
+                           eff.get_paper_height(Gtk.Unit.MM)))
+                except Exception:
+                    pass
+        except Exception as e:
+            dbg("text/_md_print_run: failed: %s" % e)
+        if not ok:
+            self._md_print_view = None
+            self._md_print_op = None
+        return False
+
+    # → REF TXT-PRINT-2
+    def _md_print_finished(self, op):
+        # F85: the print job ended (or failed) – drop the
+        # references so the offscreen webview can be collected.
+        self._md_print_view = None
+        self._md_print_op = None
 
     # → REF TXT-DOC-70
     def _render_vcard(self, path):
@@ -3908,7 +4773,7 @@ class TextRendererMixin:
                 dbg("text/_apply_font_scale: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.14.0"
+PREVIEWER_VERSION = "1.24.1"
 dbg("previewer_render_text %s loaded (F31: text/markdown/EML/e-book/font; "
     "F7: vCard contact card; F44: syntax highlighting via source_path; "
     "F8: CSV table; F6: SQLite overview; F52: ICS events; "

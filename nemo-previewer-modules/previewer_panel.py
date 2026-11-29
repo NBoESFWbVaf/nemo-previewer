@@ -2,19 +2,21 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_panel.py – Version 1.14.0
+previewer_panel.py – Version 1.24.1
 
 Panel core: file-type dispatch, preview widgets and configuration;
 inherits the toolbar and renderer mixins and paints the panel
 background.
 """
 
+import email
 import os
 import struct
 import sys
 import tempfile
 import traceback
 import zipfile
+import zlib
 
 import gi
 
@@ -28,6 +30,8 @@ from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, Pango
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
+
+from email import policy
 
 from previewer_util import (
     _,
@@ -52,7 +56,9 @@ from previewer_render_docs import (
 )
 from previewer_render_text import (
     TextRendererMixin, _FONT_SAMPLE_TEXT,
-    _markdown_to_pango, _epub_data, _mobi_data, _font_faces,
+    _markdown_to_pango, _markdown_html, _epub_data, _mobi_data,
+    _font_faces, _woff1_to_sfnt, HAVE_MDIT,
+    _eml_cid_map, _eml_html_body, _eml_html_doc, _eml_html_sanitize,
 )
 from previewer_toolbar import PreviewToolbarMixin
 
@@ -287,9 +293,30 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # previews or show all; default matches the old hard cap.
         self._conf_doc_page_limit = True
         self._conf_doc_max_pages = 20
+        # F92: dark-mode mode for PDF/Office pages - "auto" follows
+        # the theme ("always"/"never" are explicit).
+        self._conf_doc_invert = "auto"
         # F65: debug logging – default off; mirrors dbg lines into
         # the log file under XDG_STATE_HOME.
         self._conf_debug_log = False
+        # F87: print margins for the text print paths (Markdown,
+        # e-mail, plain text) - ONE value in mm for all four sides;
+        # the office/PDF print stays 1:1 from the document (B23).
+        self._conf_print_margin_mm = 15
+        # F87: Mermaid diagrams in the Markdown preview - opt-in,
+        # JavaScript stays off unless the user enables it here.
+        self._conf_mermaid_render = False
+        # F89: MathJax formulas in the Markdown preview - opt-in,
+        # JavaScript stays off unless the user enables it here.
+        self._conf_mathjax_render = False
+        # F90: default width of the secondary column (the one that
+        # opens for the settings and the more views); the settings
+        # spin button is the only place that changes it – manual
+        # divider drags still win for the session (1.2.1).
+        self._conf_aux_width = 520
+        # F94: maximum preview width (px) – the divider cannot drag
+        # the column past it; 0 keeps the column unlimited.
+        self._conf_preview_max_width = 0
         # F12 part 3: marker – is the CURRENT preview a PDF/office
         # page view? Cap changes then apply immediately.
         self._last_docview = False
@@ -338,6 +365,31 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
 
         # F65: red recording dot – visible exactly while debug
         # logging is active (live).
+        # F95/F96: stateful arrow button, LEFTMOST in the header
+        # (user wish): collapsed (column at or below the
+        # configured width) it shows a LEFT arrow and a click
+        # snaps the column to the configured maximum width
+        # (0 = no maximum, then no-op); expanded (column wider
+        # than configured) it shows a RIGHT arrow and a click
+        # resets the column to the configured width. Icon and
+        # tooltip follow the live state (→ REF PAN-MAXW-3).
+        # B36: ONE persistent Gtk.Image is kept and only its icon
+        # is swapped (set_from_icon_name) – replacing the image
+        # widget via set_image() left each fresh child HIDDEN
+        # (visibility flag false) inside the already-shown
+        # button: empty buttons after the first state flip.
+        btn_maxw = Gtk.Button()
+        self._btn_maxw = btn_maxw
+        self._btn_maxw_img = Gtk.Image.new_from_icon_name(
+            pick_icon(("go-previous-symbolic", "go-previous"),
+                      "go-previous"),
+            Gtk.IconSize.BUTTON)
+        btn_maxw.set_image(self._btn_maxw_img)
+        btn_maxw.set_tooltip_text(
+            _("Set the column to the maximum width"))
+        btn_maxw.set_relief(Gtk.ReliefStyle.NONE)
+        btn_maxw.connect("clicked", self._on_max_width_clicked)
+        header.pack_start(btn_maxw, False, False, 0)
         self._rec_dot = Gtk.Image.new_from_icon_name(
             pick_icon(("media-record-symbolic",), "media-record"),
             Gtk.IconSize.BUTTON)
@@ -354,9 +406,16 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/rec dot css: suppressed: %s" % e)
         header.pack_start(self._rec_dot, False, False, 0)
         self._update_rec_dot()
+        # F96: initial arrow state (host paned not attached yet –
+        # the method falls back to the collapsed LEFT arrow).
+        self._update_maxw_button()
 
-        # Reset-width button (F63, user wish): jumps the preview
-        # column back to the CONFIGURED width with a single click.
+        # The open button moved to the bottom toolbar (1.24.1, F93:
+        # leftmost position there). The hide button stays in Nemo's
+        # title bar as the preview toggle (→ REF ENT-TOGGLE-1).
+        # F97 (user wish): the right-hand reset button (former F63)
+        # is BACK – one click returns the column to the configured
+        # width, alongside the stateful arrow (→ REF PAN-MAXW-2/3).
         btn_width = Gtk.Button.new_from_icon_name(
             pick_icon(("sidebar-collapse-right-symbolic",
                        "arrow-right-symbolic", "go-next-symbolic",
@@ -368,18 +427,6 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         btn_width.set_relief(Gtk.ReliefStyle.NONE)
         btn_width.connect("clicked", self._on_reset_width_clicked)
         header.pack_end(btn_width, False, False, 0)
-
-        # Open button (F40: system run icon). The hide button moved
-        # to Nemo's title bar as the preview toggle (→ REF ENT-TOGGLE-1).
-        btn_open = Gtk.Button.new_from_icon_name(
-            pick_icon(("document-edit-symbolic", "document-edit",
-                       "edit-symbolic", "text-editor-symbolic"),
-                      "document-open-symbolic"),
-            Gtk.IconSize.BUTTON)
-        btn_open.set_tooltip_text(_("Open with the default application"))
-        btn_open.set_relief(Gtk.ReliefStyle.NONE)
-        btn_open.connect("clicked", self._on_open_clicked)
-        header.pack_end(btn_open, False, False, 0)
 
         self.pack_start(header, False, False, 0)
         self._separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
@@ -933,6 +980,12 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         try:
             width = allocation.width
             height = allocation.height
+            # F94: the divider cannot drag the column past the
+            # configured maximum (checked on every allocation).
+            self._apply_max_width()
+            # F96: the stateful header arrow follows the live
+            # state on every allocation.
+            self._update_maxw_button()
             # 0.17.0: height changes (window resize) also trigger a
             # live adjustment – the height cap follows the column.
             if (height > 100
@@ -1606,8 +1659,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
 
     # → REF PAN-AUX-2
     def _aux_apply_width(self, widget):
-        # Standard 520 px (former window rule 420 plus the 100 px
-        # user wish, 1.3.1) - manual drags win (1.2.1).
+        # Configured default (F90, was 520 px hard-coded – former
+        # window rule 420 plus the 100 px user wish, 1.3.1) - manual
+        # drags win (1.2.1).
         try:
             mn, nat = widget.get_preferred_width()
         except Exception as e:
@@ -1617,7 +1671,8 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         if manual:
             new_w = min(max(manual, 320), self._aux_max_width())
         else:
-            new_w = min(max(520, mn + 32, nat + 32),
+            new_w = min(max(getattr(self, "_conf_aux_width", 520),
+                            mn + 32, nat + 32),
                         self._aux_max_width())
         extra = new_w + self._aux_handle_px()
         paned = self._host_paned()
@@ -1858,6 +1913,46 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                     self._conf_doc_max_pages = int(p)
             except Exception as e:
                 dbg("panel/_config_load: suppressed: %s" % e)
+            # F92: dark-mode mode for PDF/Office pages.
+            try:
+                t = kf.get_string("previewer", "doc_invert")
+                if t in ("auto", "always", "never"):
+                    self._conf_doc_invert = t
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
+            # F87: print margins (mm, 3-50) for the text print paths.
+            try:
+                m = kf.get_integer("previewer", "print_margin_mm")
+                if 3 <= m <= 50:
+                    self._conf_print_margin_mm = int(m)
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
+            # F90: secondary column default width (px, 320-2000).
+            try:
+                w = kf.get_integer("previewer", "aux_width")
+                if 320 <= w <= 2000:
+                    self._conf_aux_width = int(w)
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
+            # F94: maximum preview width (px, 0 = unlimited).
+            try:
+                w = kf.get_integer("previewer", "preview_max_width")
+                if 0 <= w <= 8000:
+                    self._conf_preview_max_width = int(w)
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
+            # F87: Mermaid opt-in for the Markdown preview.
+            try:
+                self._conf_mermaid_render = kf.get_boolean(
+                    "previewer", "mermaid_render")
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
+            # F89: MathJax opt-in for the Markdown preview.
+            try:
+                self._conf_mathjax_render = kf.get_boolean(
+                    "previewer", "mathjax_render")
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
             try:
                 w = kf.get_integer("previewer", "panel_width")
                 if PANEL_MIN_WIDTH <= w <= 2400:
@@ -1916,8 +2011,26 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                            self._conf_doc_page_limit)
             kf.set_integer("previewer", "doc_max_pages",
                            int(self._conf_doc_max_pages))
+            # F92: persist the dark-mode mode for PDF/Office pages.
+            kf.set_string("previewer", "doc_invert",
+                          self._conf_doc_invert)
             kf.set_integer("previewer", "panel_width",
                            int(self._panel_width))
+            # F87/F89: persist the print margins and the renderer
+            # opt-ins.
+            kf.set_integer("previewer", "print_margin_mm",
+                           int(self._conf_print_margin_mm))
+            # F90: persist the secondary column default width.
+            kf.set_integer("previewer", "aux_width",
+                           int(getattr(self, "_conf_aux_width", 520)))
+            # F94: persist the maximum preview width (0 = unlimited).
+            kf.set_integer("previewer", "preview_max_width",
+                           int(getattr(self,
+                                       "_conf_preview_max_width", 0)))
+            kf.set_boolean("previewer", "mermaid_render",
+                           self._conf_mermaid_render)
+            kf.set_boolean("previewer", "mathjax_render",
+                           self._conf_mathjax_render)
             # F65: persist the debug logging toggle.
             kf.set_boolean("previewer", "debug_log",
                            self._conf_debug_log)
@@ -1934,6 +2047,106 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             self._aux_shell.hide()
             dbg("Start setting: preview column stays hidden "
                 "at start")
+
+    # → REF PAN-MAXW-1
+    def _apply_max_width(self):
+        # F94: cap the preview column at the configured maximum –
+        # the divider simply cannot drag it wider; 0 = unlimited.
+        try:
+            mx = int(getattr(self, "_conf_preview_max_width", 0))
+            if mx <= 0:
+                return
+            parent = self._host_paned()
+            if parent is None:
+                return
+            cur = parent.get_allocated_width() - parent.get_position()
+            if cur <= mx:
+                return
+            # F66: an open aux column keeps its width; the outer
+            # hook skips our own move (1.2.4).
+            right = mx + getattr(self, "_aux_width", 0)
+            old_pos = parent.get_position()
+            self._aux_outer_hold = True
+            parent.set_position(max(0, parent.get_allocated_width()
+                                    - right))
+            if parent.get_position() == old_pos:
+                self._aux_outer_hold = False
+            dbg("panel/max_width: %d px -> %d px" % (cur, mx))
+        except Exception as e:
+            dbg("panel/_apply_max_width: suppressed: %s" % e)
+
+    # → REF PAN-MAXW-2
+    def _on_max_width_clicked(self, *a):
+        # F95: snap the preview column to the configured maximum
+        # width; 0 (no maximum) makes it a no-op.
+        # F96: the button is stateful – while the column is wider
+        # than the configured width it shows a RIGHT arrow and the
+        # click resets the column to the configured width instead.
+        try:
+            parent = self._host_paned()
+            cur = 0
+            if parent is not None:
+                cur = (parent.get_allocated_width()
+                       - parent.get_position())
+            if cur > int(self._panel_width):
+                dbg("panel/max_width: expanded (%d px) -> reset"
+                    % cur)
+                self._on_reset_width_clicked(*a)
+                return
+            mx = int(getattr(self, "_conf_preview_max_width", 0))
+            if mx <= 0 or parent is None:
+                dbg("panel/max_width: snap ignored (no maximum)")
+                return
+            total = parent.get_allocated_width()
+            right = mx + getattr(self, "_aux_width", 0)
+            old_pos = parent.get_position()
+            self._aux_outer_hold = True
+            parent.set_position(max(0, total - right))
+            if parent.get_position() == old_pos:
+                self._aux_outer_hold = False
+            dbg("panel/max_width: snap to %d px" % mx)
+        except Exception as e:
+            dbg("panel/_on_max_width_clicked: suppressed: %s" % e)
+
+    # → REF PAN-MAXW-3
+    def _update_maxw_button(self, *a):
+        # F96: the stateful header arrow mirrors the live column
+        # state: collapsed (column at or below the configured
+        # width) it shows a LEFT arrow (a click snaps to the
+        # maximum width); expanded it shows a RIGHT arrow (a
+        # click resets to the configured width). Called on every
+        # content allocation, after the click handlers and from
+        # the width settings handlers.
+        # B36: only the icon of the persistent image is swapped
+        # (set_from_icon_name) – never a new image widget, whose
+        # fresh child would stay hidden in the shown button.
+        try:
+            img = getattr(self, "_btn_maxw_img", None)
+            btn = getattr(self, "_btn_maxw", None)
+            if img is None or btn is None:
+                return
+            cur = 0
+            parent = self._host_paned()
+            if parent is not None:
+                cur = (parent.get_allocated_width()
+                       - parent.get_position())
+            if cur > int(self._panel_width):
+                img.set_from_icon_name(
+                    pick_icon(("go-next-symbolic", "go-next"),
+                              "go-next"),
+                    Gtk.IconSize.BUTTON)
+                btn.set_tooltip_text(
+                    _("Reset preview column to configured width"))
+            else:
+                img.set_from_icon_name(
+                    pick_icon(("go-previous-symbolic",
+                               "go-previous"),
+                              "go-previous"),
+                    Gtk.IconSize.BUTTON)
+                btn.set_tooltip_text(
+                    _("Set the column to the maximum width"))
+        except Exception as e:
+            dbg("panel/_update_maxw_button: suppressed: %s" % e)
 
     # → REF PAN-DOC-30
     def _apply_panel_width_live(self):
@@ -1971,6 +2184,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/reset_width: %d px -> %d px"
                 % (cur, self._panel_width))
             self._apply_panel_width_live()
+            # F96: refresh the stateful arrow right away (the
+            # allocation callback covers it, this is immediate).
+            self._update_maxw_button()
         except Exception as e:
             dbg("panel/_on_reset_width_clicked: suppressed: %s" % e)
 
@@ -1990,7 +2206,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/_update_rec_dot: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.14.0"
+PREVIEWER_VERSION = "1.24.1"
 dbg("previewer_panel %s loaded (F28/F29/F31 core: dispatch, helpers, "
     "config; renderers and toolbar as mixins)"
     % PREVIEWER_VERSION)
@@ -2086,11 +2302,88 @@ def _st_md_test(path):
     return ok, out
 
 
+def _st_mermaid_fixture(path):
+    # F87: a markdown file with one mermaid fence.
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("# Fixture\n\n```mermaid\n"
+                 "graph TD\nA[Start] --> B[End]\n```\n")
+
+
+def _st_mermaid_test(path):
+    # F87: the opt-in turns the mermaid fence into a mermaid div,
+    # adds the previewer-res script and the CSP; without it the
+    # fence stays an ordinary code block and nothing arms.
+    if not HAVE_MDIT:
+        return True, "skipped (markdown-it-py missing)"
+    with open(path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    bg = Gdk.RGBA()
+    fg = Gdk.RGBA()
+    bg.parse("#383838")
+    fg.parse("#dadada")
+    off = _markdown_html(text, bg=bg, fg=fg, dark=True)
+    on = _markdown_html(text, bg=bg, fg=fg, dark=True, mermaid=True)
+    ok = ('<pre><code class="language-mermaid">' in off
+          and "previewer-res://" not in off
+          and "Content-Security-Policy" not in off
+          and '<div class="mermaid">' in on
+          and "previewer-res://mermaid.min.js" in on
+          and "Content-Security-Policy" in on)
+    return ok, "on/off html"
+
+
+def _st_mathjax_fixture(path):
+    # F89: a markdown file with one inline and one block formula.
+    # 1.19.1: the block formula carries carets - the Pandoc
+    # superscript rule in _md_html_extras must never reach into the
+    # md-math containers (it split a two-caret formula and MathJax
+    # lost the closing $$ delimiter). 1.19.2 (B30): a two-line
+    # paragraph without a blank line - the soft break must render
+    # as <br> (breaks: true, Obsidian parity), not collapse into
+    # one continuous line.
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("# Fixture\n\nLine one\nLine two\n\n"
+                 "$a^2 + b^2 = c^2$\n\n"
+                 "$$\\int_a^b x^2\\,dx = \\frac{b^3}{3}$$\n")
+
+
+def _st_mathjax_test(path):
+    # F89: the opt-in swaps the code elements for md-math containers
+    # (delimiters kept for MathJax) and arms both vendor scripts;
+    # without it the formulas stay ordinary code elements and
+    # nothing arms. 1.19.1: both formulas must survive _md_html_extras
+    # byte-identical (no <sup> mangling inside the containers).
+    # 1.19.2 (B30): the two-line paragraph keeps its line break.
+    if not HAVE_MDIT:
+        return True, "skipped (markdown-it-py missing)"
+    with open(path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    bg = Gdk.RGBA()
+    fg = Gdk.RGBA()
+    bg.parse("#383838")
+    fg.parse("#dadada")
+    off = _markdown_html(text, bg=bg, fg=fg, dark=True)
+    on = _markdown_html(text, bg=bg, fg=fg, dark=True, mathjax=True)
+    ok = ('<code>a^2 + b^2 = c^2</code>' in off
+          and "previewer-res://" not in off
+          and "<br" in off and "<br" in on
+          and 'class="md-math">$a^2 + b^2 = c^2$</span>' in on
+          and 'class="md-math">$$\\int_a^b x^2\\,dx'
+              ' = \\frac{b^3}{3}$$</div>' in on
+          and "<sup>" not in on
+          and "previewer-res://mathjax-config.js" in on
+          and "previewer-res://mathjax-tex-svg.js" in on)
+    return ok, "on/off html"
+
+
 def _st_epub_test(path):
     rows, cover = _epub_data(path)
     meta = dict(rows)
-    ok = (meta.get("Book title") == "Fixture Book"
-          and meta.get("Author") == "Fixture Author"
+    # B29: compare against the TRANSLATED labels – _epub_data
+    # builds its rows through _(), so hardcoded English keys
+    # failed under every non-English locale.
+    ok = (meta.get(_("Book title")) == "Fixture Book"
+          and meta.get(_("Author")) == "Fixture Author"
           and cover is None)
     return ok, str(rows)
 
@@ -2098,8 +2391,9 @@ def _st_epub_test(path):
 def _st_mobi_test(path):
     rows, _cover = _mobi_data(path)
     meta = dict(rows)
-    ok = (meta.get("Book title") == "Fixture Book"
-          and meta.get("Author") == "Fixture Author")
+    # B29: translated labels, see _st_epub_test.
+    ok = (meta.get(_("Book title")) == "Fixture Book"
+          and meta.get(_("Author")) == "Fixture Author")
     return ok, str(rows)
 
 
@@ -2111,17 +2405,126 @@ def _st_font_test(path):
     return ok, "%s %s %s" % (reg, fmt, str(faces))
 
 
+_ST_EML_PNG = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+               "AAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+
+# → REF PAN-SELFTEST-2
+def _st_eml_html_fixture(path):
+    # B27: hostile mail HTML – every vector the sanitizer must
+    # kill, plus one cid: image that must SURVIVE as a data: URI.
+    html = (
+        "<html><head><meta http-equiv=\"refresh\" "
+        "content=\"0;url=https://evil/\"><base href=\"https://evil/\">"
+        "<style>@import url(https://evil/x.css);"
+        "body{background:url(//evil/y.png)}</style></head><body>"
+        "<script>alert(1)</script>"
+        "<img src=\"https://tracker/px\">"
+        "<img src=\"cid:logo\">"
+        "<img src=\"file:///home/user/.ssh/id_rsa\">"
+        "<img srcset=\"ok.png 1x, https://evil/2x.png 2x\">"
+        "<iframe src=\"data:text/html;base64,PGltZz48L2ltZz4=\""
+        "></iframe>"
+        "<object data=\"https://evil/plugin\"></object>"
+        "<a href=\"https://evil\">link</a>"
+        "<svg><use xlink:href=\"https://evil/s.svg#x\"/></svg>"
+        "</body></html>")
+    with open(path, "wb") as fh:
+        fh.write(("From: a@b.c\r\nTo: d@e.f\r\nSubject: hostile\r\n"
+                  "MIME-Version: 1.0\r\n"
+                  "Content-Type: multipart/related; boundary=\"BND\"\r\n"
+                  "\r\n--BND\r\n"
+                  "Content-Type: text/html; charset=utf-8\r\n\r\n"
+                  + html + "\r\n--BND\r\n"
+                  "Content-Type: image/png\r\nContent-ID: <logo>\r\n"
+                  "Content-Transfer-Encoding: base64\r\n\r\n"
+                  + _ST_EML_PNG + "\r\n--BND--\r\n").encode("utf-8"))
+
+
+def _st_eml_html_test(path):
+    with open(path, "rb") as fh:
+        msg = email.message_from_bytes(fh.read(), policy=policy.default)
+    body = _eml_html_body(msg)
+    if body is None:
+        return False, "html body not found"
+    doc = _eml_html_doc(_eml_html_sanitize(body, _eml_cid_map(msg)))
+    bad = []
+    if "https://" in doc:
+        bad.append("https survived")
+    if "file:///" in doc:
+        bad.append("file survived")
+    if "url(//evil" in doc:
+        bad.append("protocol-relative url survived")
+    if "@import" in doc.lower():
+        bad.append("@import survived")
+    if "<script" in doc:
+        bad.append("script survived")
+    if "<iframe" in doc or "<object" in doc:
+        bad.append("iframe/object survived")
+    if "http-equiv" in doc:
+        bad.append("meta refresh survived")
+    if "<base" in doc:
+        bad.append("base survived")
+    if "srcset=\"\"" not in doc:
+        bad.append("srcset not emptied")
+    if "xlink:href=\"\"" not in doc:
+        bad.append("xlink:href not emptied")
+    if "data:image/png;base64," not in doc:
+        bad.append("cid image not embedded")
+    return (not bad), "; ".join(bad) or "all vectors neutralized"
+
+
+# → REF PAN-SELFTEST-2
+def _st_woff_bomb_fixture(path):
+    # B25: a wOFF whose single table declares olen = 96 MB while
+    # the zlib stream really inflates to 96 MB of zeros – the old
+    # zlib.decompress allocated the whole size BEFORE the length
+    # check; the bounded inflate must reject it at the table cap
+    # WITHOUT inflating that far.
+    payload = zlib.compress(b"\x00" * (96 * 1024 * 1024), 1)
+    hdr = (b"wOFF" + b"OTTO"
+           + struct.pack(">I", 64 + 20 + len(payload))
+           + struct.pack(">HHI", 1, 0, 12 + 16 + len(payload))
+           + struct.pack(">HH", 1, 0)
+           + struct.pack(">IIIII", 0, 0, 0, 0, 0))
+    dirent = struct.pack(">4sIIII", b"CFF ", 64, len(payload),
+                         96 * 1024 * 1024, 0)
+    with open(path, "wb") as fh:
+        fh.write(hdr + dirent + payload)
+
+
+def _st_woff_bomb_test(path):
+    with open(path, "rb") as fh:
+        data = fh.read()
+    try:
+        _woff1_to_sfnt(data)
+    except ValueError as e:
+        if "too large" in str(e):
+            return True, "rejected at the table cap"
+        return False, "wrong error: %s" % e
+    return False, "the bomb inflated without complaint"
+
+
 def run_selftest():
-    # F1: regression tests for the file parsers - four synthetic
-    # fixtures in a temp dir, no Nemo or GTK involved.
+    # F1: regression tests for the file parsers - eight synthetic
+    # fixtures in a temp dir, no Nemo or GTK involved (the four
+    # security/feature fixtures ride along since B25/B27/F87/F89).
     tmpdir = tempfile.mkdtemp(prefix="previewer-selftest-")
     checks = []
     try:
         for name, ext, builder, test in (
                 ("markdown", ".md", _st_md_fixture, _st_md_test),
+                ("mermaid", ".md", _st_mermaid_fixture,
+                 _st_mermaid_test),
+                ("mathjax", ".md", _st_mathjax_fixture,
+                 _st_mathjax_test),
                 ("epub", ".epub", _st_epub_fixture, _st_epub_test),
                 ("mobi", ".mobi", _st_mobi_fixture, _st_mobi_test),
-                ("font", ".ttf", _st_font_fixture, _st_font_test)):
+                ("font", ".ttf", _st_font_fixture, _st_font_test),
+                ("eml-html", ".eml", _st_eml_html_fixture,
+                 _st_eml_html_test),
+                ("woff-bomb", ".woff", _st_woff_bomb_fixture,
+                 _st_woff_bomb_test)):
             path = os.path.join(tmpdir, "fixture" + ext)
             builder(path)
             try:

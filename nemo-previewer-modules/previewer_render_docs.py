@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_render_docs.py – Version 1.14.0
+previewer_render_docs.py – Version 1.24.1
 
 Document renderers: PDF as scrollable pages, office documents
 via LibreOffice background conversion with caching.
@@ -202,7 +202,97 @@ class DocsRendererMixin:
         cr.paint()
         cr.scale(scale, scale)
         page.render(cr)
-        return Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+        pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+        # F92: dark-mode fallback (→ REF DOC-INVERT-1) - invert light
+        # pages when the mode asks; the smart skip leaves already
+        # dark pages untouched. The print never inverts (it renders
+        # via page.render_for_printing).
+        if (pb is not None and self._doc_invert_wanted()
+                and self._pixbuf_mean_luma(pb) >= 90.0):
+            pb = self._invert_pixbuf(pb)
+        return pb
+
+    # → REF DOC-INVERT-1
+    def _doc_invert_wanted(self):
+        # F92/B34: dark-mode mode switch for PDF/Office pages - "auto"
+        # follows the theme (prefer-dark flag, theme name, background
+        # luminance), "always"/"never" are explicit.
+        mode = getattr(self, "_conf_doc_invert", "auto")
+        if mode == "always":
+            return True
+        if mode == "never":
+            return False
+        try:
+            s = Gtk.Settings.get_default()
+            if s.get_property("gtk-application-prefer-dark-theme"):
+                return True
+            try:
+                name = s.get_property("gtk-theme-name") or ""
+                if "dark" in name.lower():
+                    return True
+            except Exception:
+                pass
+            c = self.get_style_context().get_background_color(
+                Gtk.StateFlags.NORMAL)
+            if c is not None and (c.alpha or 0.0) > 0.0:
+                lum = (0.299 * c.red + 0.587 * c.green
+                       + 0.114 * c.blue)
+                return lum < 0.5
+            return False
+        except Exception as e:
+            dbg("docs/_doc_invert_wanted: suppressed: %s" % e)
+            return False
+
+    # → REF DOC-INVERT-2
+    def _invert_pixbuf(self, pb):
+        # F92: invert a pixbuf at cairo speed (one white DIFFERENCE
+        # paint) - used for PDF pages and office thumbnails alike.
+        try:
+            w, h = pb.get_width(), pb.get_height()
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            cr = cairo.Context(surf)
+            Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+            cr.paint()
+            cr.set_operator(cairo.Operator.DIFFERENCE)
+            cr.set_source_rgb(1.0, 1.0, 1.0)
+            cr.paint()
+            # B35: lift absolute black to a dark gray (12 % white
+            # over the inverted surface) - inverted pages should not
+            # glare with pure black in a dark theme.
+            cr.set_operator(cairo.Operator.OVER)
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12)
+            cr.paint()
+            out = Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+            return out if out is not None else pb
+        except Exception as e:
+            dbg("docs/_invert_pixbuf: suppressed: %s" % e)
+            return pb
+
+    # → REF DOC-INVERT-3
+    def _pixbuf_mean_luma(self, pb):
+        # F92: mean luminance 0-255 of a downsampled copy - the
+        # cheap probe behind the smart skip (dark pages stay dark).
+        try:
+            small = pb
+            if pb.get_width() > 32 or pb.get_height() > 32:
+                small = pb.scale_simple(32, 32,
+                                        GdkPixbuf.InterpType.BILINEAR)
+            data = small.get_pixels()
+            stride = small.get_rowstride()
+            nch = small.get_n_channels()
+            w, h = small.get_width(), small.get_height()
+            total, count = 0.0, 0
+            for y in range(h):
+                row = y * stride
+                for x in range(w):
+                    o = row + x * nch
+                    total += (0.299 * data[o] + 0.587 * data[o + 1]
+                              + 0.114 * data[o + 2])
+                    count += 1
+            return total / max(count, 1)
+        except Exception as e:
+            dbg("docs/_pixbuf_mean_luma: suppressed: %s" % e)
+            return 255.0
 
     # → REF DOC-DOC-6
     def _pdf_page_cap(self):
@@ -521,6 +611,11 @@ class DocsRendererMixin:
                 # 0.9.2: guarded loader with a decode cap.
                 pb = _pixbuf_from_bytes(thumb)
                 if pb is not None:
+                    # F92: same dark-mode fallback as the PDF route
+                    # (→ REF DOC-INVERT-1) - invert light thumbnails.
+                    if (self._doc_invert_wanted()
+                            and self._pixbuf_mean_luma(pb) >= 90.0):
+                        pb = self._invert_pixbuf(pb)
                     # → REF DOC-UPSCALE-1
                     scroll = self._scaled_image(pb, 1600, upscale=True,
                                                 keep_height=True,
@@ -779,6 +874,35 @@ class DocsRendererMixin:
         op.set_n_pages(doc.get_n_pages())
         op.set_job_name("nemo-previewer – " + os.path.basename(path))
         op.connect("draw-page", self._print_draw_page, doc)
+        # B23: the document carries its own page geometry – print it
+        # 1:1. Paper size and orientation come from the first page,
+        # margins stay 0 (the document already has its own); the
+        # default printable area shrank the page into wide borders.
+        try:
+            w_pt, h_pt = doc.get_page(0).get_size()
+            if w_pt > 0 and h_pt > 0:
+                if w_pt > h_pt:
+                    pw, ph = h_pt, w_pt
+                    orient = Gtk.PageOrientation.LANDSCAPE
+                else:
+                    pw, ph = w_pt, h_pt
+                    orient = Gtk.PageOrientation.PORTRAIT
+                size = Gtk.PaperSize.new_custom(
+                    "previewer-doc", os.path.basename(path),
+                    pw, ph, Gtk.Unit.POINTS)
+                ps = Gtk.PageSetup()
+                ps.set_paper_size(size)
+                ps.set_orientation(orient)
+                ps.set_top_margin(0, Gtk.Unit.POINTS)
+                ps.set_bottom_margin(0, Gtk.Unit.POINTS)
+                ps.set_left_margin(0, Gtk.Unit.POINTS)
+                ps.set_right_margin(0, Gtk.Unit.POINTS)
+                op.set_default_page_setup(ps)
+                op.set_property("print-settings", Gtk.PrintSettings())
+                dbg("docs/_print_pdf: page setup %s, %.0f x %.0f pt,"
+                    " margins 0" % (os.path.basename(path), w_pt, h_pt))
+        except Exception as exc:
+            dbg("docs/_print_pdf: page setup suppressed: %s" % exc)
         try:
             op.run(Gtk.PrintOperationAction.PRINT_DIALOG,
                    self.get_toplevel())
@@ -788,7 +912,9 @@ class DocsRendererMixin:
     # → REF DOC-PRINT-1
     def _print_draw_page(self, operation, context, page_nr, doc):
         # F77: one Poppler page per print page – points on both
-        # sides, so the uniform scale fits the paper.
+        # sides, so the uniform scale fits the paper. B23: with the
+        # document page setup the scale is 1.0; the min() stays as
+        # the fallback for mixed page sizes.
         page = doc.get_page(page_nr)
         cr = context.get_cairo_context()
         pw, ph = context.get_width(), context.get_height()
@@ -799,7 +925,7 @@ class DocsRendererMixin:
         page.render_for_printing(cr)
 
 
-PREVIEWER_VERSION = "1.14.0"
+PREVIEWER_VERSION = "1.24.1"
 dbg("previewer_render_docs %s loaded (F31: PDF/office renderer; "
     "page caps and LibreOffice cache stay)"
     % PREVIEWER_VERSION)
