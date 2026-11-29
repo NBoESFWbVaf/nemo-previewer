@@ -1368,7 +1368,7 @@ F69 (0.62.0, user wish): two font size settings ride on CSS classes instead of p
 - **Reason:** Static per user decision – always visible, no show/hide per renderer; renderer actions register later via pack\_start.
 
 ```text
-        # Static per user decision: it is ALWAYS visible while the panel is active – no show/hide per renderer. The renderer actions (F13, F20, F21, F24–F27) register here later via pack_start; the settings button (gear from the system icons) already sits fixed at the far right, where the configuration (F12) will dock.
+        # Static per user decision: it is ALWAYS visible while the panel is active – no show/hide per renderer. The renderer actions (F13, F20, F21, F24–F27) register here later via pack_start; the settings button (gear from the system icons) already sits fixed at the far right, where the configuration (F12) will dock. 1.22.0 (F93): the pack_start layout is now (left to right): the "Open with the default application" button moved here from the panel header (leftmost, user wish; handler _on_open_clicked stays on the panel), then the two F93 run buttons (terminal run, direct run – no_show_all, visibility in _update_run_buttons), then the F74 x-bit toggle, the F77 print and the F81 archive buttons; the settings button stays pack_end on the far right.
 ```
 
 ### TB-CSS-1 – Toolbar padding
@@ -1626,7 +1626,7 @@ F74 (0.66.0): full toggle of the OWNER execute bit only (u+x / u-x, user decisio
 - **Reason:** F74 – single refresh point for visibility, tooltip and the subtle red "already executable" state.
 
 ```text
-F74 (0.66.0): single refresh point, called at the end of _render and in the empty-selection branch of set_selection (multi-selection hides the button too – a toggle would target only the first file). Visibility: single selection plus _xbit_candidate; state: S_IXUSR. While the bit is set the button carries the CSS class pvw-xbit-set (button.pvw-xbit-set { background: rgba(224,27,36,0.25); } – the F65 red #e01b24 at a quarter alpha, subtle on purpose) and the tooltip "Executable – click to remove the executable bit (owner)"; otherwise plain with "Make the file executable (owner)". The button sits pack_start at the LEFT end of the action bar (user wish), built in _build_toolbar with pick_icon("system-run-symbolic", "system-run"), relief NONE, no_show_all so show_all passes never reveal it. 0.66.1 (deploy crash): Gtk.ActionBar.pack_start() takes exactly ONE argument (the child) – unlike Gtk.Box there are no expand/fill/padding parameters; the first attempt passed five arguments and the panel never docked. The button now packs with pack_start(child), same call as the settings button. 0.66.2: the red got brighter (rgba(246,97,81,0.45) instead of the dark F65 red at a quarter alpha), the state is ANY execute bit (mask 0o111), the icon chain tries gtk-execute first (user wish) with system-run-symbolic/system-run fallbacks, the tooltips dropped the (owner) suffix, and a Gio file monitor (see TB-DOC-22) refreshes the button live when permissions change outside the extension.
+F74 (0.66.0): single refresh point, called at the end of _render and in the empty-selection branch of set_selection (multi-selection hides the button too – a toggle would target only the first file). Visibility: single selection plus _xbit_candidate; state: S_IXUSR. While the bit is set the button carries the CSS class pvw-xbit-set (button.pvw-xbit-set { background: rgba(224,27,36,0.25); } – the F65 red #e01b24 at a quarter alpha, subtle on purpose) and the tooltip "Executable – click to remove the executable bit (owner)"; otherwise plain with "Make the file executable (owner)". The button sits pack_start at the LEFT end of the action bar (user wish), built in _build_toolbar with pick_icon("system-run-symbolic", "system-run"), relief NONE, no_show_all so show_all passes never reveal it. 0.66.1 (deploy crash): Gtk.ActionBar.pack_start() takes exactly ONE argument (the child) – unlike Gtk.Box there are no expand/fill/padding parameters; the first attempt passed five arguments and the panel never docked. The button now packs with pack_start(child), same call as the settings button. 0.66.2: the red got brighter (rgba(246,97,81,0.45) instead of the dark F65 red at a quarter alpha), the state is ANY execute bit (mask 0o111), the icon chain tries gtk-execute first (user wish) with system-run-symbolic/system-run fallbacks, the tooltips dropped the (owner) suffix, and a Gio file monitor (see TB-DOC-22) refreshes the button live when permissions change outside the extension. 1.22.0 (F93): the button now sits right of the two new run buttons (the open button took the leftmost position), and _update_xbit_button chains to _update_run_buttons at its end, so one refresh point covers all three permission-driven buttons.
 ```
 
 ---
@@ -1639,6 +1639,36 @@ F74 (0.66.0): single refresh point, called at the end of _render and in the empt
 
 ```text
 F74 (0.66.2, deploy feedback "not live"): one Gio file monitor on the previewed file. _xbit_watch(path) is the single management point, called from _update_xbit_button with the candidate path (or None): it cancels a pending monitor (self._xbit_mon, getattr-guarded because the panel builds before the first render) and, for a real path, creates a new one via Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None) and connects "changed". The handler _on_xbit_file_changed simply calls _update_xbit_button again – the inotify IN_ATTRIB path (chmod from the properties dialog) reaches the button without re-selecting the file. The refresh inside the callback recreates the monitor safely (cancel of the currently firing monitor is allowed, a fresh monitor fires nothing on creation, so there is no loop); errors stay dbg lines.
+```
+
+### TB-RUN-1 – Docstring: \_on\_run\_terminal\_clicked (F93)
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._on\_run\_terminal\_clicked` (method)
+- **Reason:** F93 – first run button: executes the program in a terminal window that never closes itself.
+
+```text
+F93 (1.22.0, user wish "run in a terminal window; the window must not close by itself after the run"): builds a bash script that cds into the file's folder (shlex.quote for dir and file), executes the file, echoes the exit status and ends with a "read" – the waiting read is the rule: the terminal window stays open after the program exits until the user presses Enter. The terminal is the first hit of shutil.which over x-terminal-emulator, gnome-terminal, mate-terminal, xfce4-terminal, konsole, xterm and tilix (gnome-terminal with the modern "--" separator, the others with -e/-x); without any terminal the run stays a dbg line. The terminal spawns via GLib.spawn_async (DO_NOT_REAP_CHILD, stdout/stderr to dev null – the terminal's own pty carries the program output) and a child_watch_add reaps it; the terminal process itself runs detached from the preview.
+```
+
+### TB-RUN-2 – Docstring: \_on\_run\_clicked (F93)
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._on\_run\_clicked` (method)
+- **Reason:** F93 – second run button: starts the program directly, without a terminal.
+
+```text
+F93 (1.22.0, user wish "starts the program"): spawns the previewed file detached – a bash -c with "cd <dir> && exec <file>" (shlex.quoted) replaces itself with the program via exec, so the program keeps the file's folder as its working directory without relying on the spawn working_directory parameter; no terminal opens. DO_NOT_REAP_CHILD plus child_watch_add reaps the process, output goes to dev null; errors stay dbg lines.
+```
+
+### TB-RUN-3 – Docstring: \_update\_run\_buttons (F93)
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._update\_run\_buttons` (method)
+- **Reason:** F93 – visibility state of the two run buttons.
+
+```text
+F93 (1.22.0, user wish "if a file is already executable, the buttons should already be shown"): the buttons are visible exactly when a single file is previewed that passes _xbit_candidate (ELF magic or shebang) AND carries any execute bit (mask 0o111) – an already-executable file shows them immediately on selection. Both buttons are no_show_all; _update_xbit_button chains to this method at its end, so every render, every x-bit toggle and every chmod from outside (the TB-DOC-22 file monitor) refreshes the run buttons in the same stroke.
 ```
 
 ### TB-DOC-23 – Settings rows: Mermaid opt-in and print margins (F87)
