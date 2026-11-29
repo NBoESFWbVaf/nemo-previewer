@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.22.0
+previewer_toolbar.py – Version 1.23.0
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -54,7 +54,7 @@ class PreviewToolbarMixin:
             orientation=Gtk.Orientation.HORIZONTAL)
         self.pack_start(self._toolbar_sep, False, False, 0)
         self._toolbar = Gtk.ActionBar()
-        # F93 (1.22.0): the open button moved from the panel header
+        # F93 (1.23.0): the open button moved from the panel header
         # into the bottom toolbar – LEFTMOST position (user wish);
         # same icon, tooltip and handler as before.
         self._btn_open = Gtk.Button.new_from_icon_name(
@@ -283,6 +283,26 @@ class PreviewToolbarMixin:
             "value-changed", self._on_aux_width_changed)
         arow.pack_start(self._settings_auxwidth_spin, False, False, 0)
         fbox.pack_start(arow, False, False, 0)
+
+        # F94: maximum preview width – the divider cannot drag the
+        # column past it; 0 keeps the column unlimited.
+        mrow2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                        spacing=8)
+        mlbl = Gtk.Label(label=_("Maximum preview width (px)"))
+        mlbl.set_halign(Gtk.Align.START)
+        mrow2.pack_start(mlbl, False, False, 0)
+        madj = Gtk.Adjustment(value=self._conf_preview_max_width,
+                              lower=0, upper=8000,
+                              step_increment=10, page_increment=100)
+        self._settings_maxwidth_spin = Gtk.SpinButton.new(madj, 1.0, 0)
+        self._settings_maxwidth_spin.set_tooltip_text(
+            _("Largest allowed width of the preview column – the "
+              "divider cannot drag it wider; 0 means no limit. The "
+              "arrow button in the header jumps to this width."))
+        self._settings_maxwidth_spin.connect(
+            "value-changed", self._on_max_width_changed)
+        mrow2.pack_start(self._settings_maxwidth_spin, False, False, 0)
+        fbox.pack_start(mrow2, False, False, 0)
         return frame
 
     # → REF TB-DOC-5
@@ -690,6 +710,20 @@ class PreviewToolbarMixin:
         except Exception as e:
             dbg("toolbar/_on_aux_width_changed: suppressed: %s" % e)
 
+    # → REF TB-DOC-25
+    def _on_max_width_changed(self, spin):
+        # F94: persist the maximum preview width (0 = unlimited)
+        # and clamp the live column immediately.
+        try:
+            value = max(0, min(8000, int(spin.get_value())))
+            if value == getattr(self, "_conf_preview_max_width", 0):
+                return
+            self._conf_preview_max_width = value
+            self._config_save()
+            self._apply_max_width()
+        except Exception as e:
+            dbg("toolbar/_on_max_width_changed: suppressed: %s" % e)
+
     def _on_toggle_accel(self, group, accelerable, key, mods):
         # F66: the toggle hides the whole shell (column + aux),
         # never the panel alone.
@@ -991,7 +1025,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.22.0"
+PREVIEWER_VERSION = "1.23.0"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)
