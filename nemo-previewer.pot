@@ -6,7 +6,7 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: nemo-previewer 1.20.0\n"
+"Project-Id-Version: nemo-previewer 1.21.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-07 12:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -65,6 +65,9 @@ msgstr ""
 msgid "Album artist"
 msgstr ""
 
+msgid "Always"
+msgstr ""
+
 msgid "Aperture"
 msgstr ""
 
@@ -92,6 +95,9 @@ msgid "Audio tags"
 msgstr ""
 
 msgid "Author"
+msgstr ""
+
+msgid "Auto (dark theme)"
 msgstr ""
 
 msgid "Auto-play files on selection"
@@ -167,6 +173,9 @@ msgid "Could not read the file: %s"
 msgstr ""
 
 msgid "Could not read the font: %s"
+msgstr ""
+
+msgid "Dark mode for documents"
 msgstr ""
 
 msgid "Could not read the package: %s"
@@ -338,6 +347,9 @@ msgstr ""
 msgid "Installed size"
 msgstr ""
 
+msgid "Invert light PDF and Office pages in a dark theme"
+msgstr ""
+
 msgid "ISO"
 msgstr ""
 
@@ -406,6 +418,9 @@ msgid "more via exiftool – install package libimage-exiftool-perl"
 msgstr ""
 
 msgid "Nemo-Previewer – Settings"
+msgstr ""
+
+msgid "Never"
 msgstr ""
 
 msgid "Nickname"
