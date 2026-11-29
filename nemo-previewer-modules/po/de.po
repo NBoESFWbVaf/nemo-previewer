@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: nemo-previewer 1.22.0\n"
+"Project-Id-Version: nemo-previewer 1.23.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-07 12:00+0000\n"
 "PO-Revision-Date: 2026-11-07 12:00+0000\n"
@@ -375,6 +375,9 @@ msgstr "ISO"
 msgid "Language"
 msgstr "Sprache"
 
+msgid "Largest allowed width of the preview column – the divider cannot drag it wider; 0 means no limit. The arrow button in the header jumps to this width."
+msgstr "Größte erlaubte Breite der Vorschauspalte – der Teiler kann sie nicht breiter ziehen; 0 bedeutet kein Limit. Der Pfeil-Knopf in der Kopfzeile springt auf diese Breite."
+
 msgid "Length"
 msgstr "Länge"
 
@@ -413,6 +416,9 @@ msgstr "Datei ausführbar machen"
 
 msgid "Maximum number of pages"
 msgstr "Maximale Seitenzahl"
+
+msgid "Maximum preview width (px)"
+msgstr "Maximale Vorschaubreite (px)"
 
 msgid ""
         "Mirror the debug output into "
@@ -644,6 +650,9 @@ msgstr "Wiedergabeposition"
 
 msgid "Select a file\nto see a preview."
 msgstr "Wähle eine Datei aus,\num eine Vorschau zu sehen."
+
+msgid "Set the column to the maximum width"
+msgstr "Spalte auf die maximale Breite setzen"
 
 msgid "Settings"
 msgstr "Einstellungen"
