@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_toolbar.py – Version 1.23.0
+previewer_toolbar.py – Version 1.24.0
 
 Panel toolbar and settings window: action bar, preview toggle,
 Ctrl+Alt+P shortcut and all preference widgets.
@@ -54,7 +54,7 @@ class PreviewToolbarMixin:
             orientation=Gtk.Orientation.HORIZONTAL)
         self.pack_start(self._toolbar_sep, False, False, 0)
         self._toolbar = Gtk.ActionBar()
-        # F93 (1.23.0): the open button moved from the panel header
+        # F93 (1.24.0): the open button moved from the panel header
         # into the bottom toolbar – LEFTMOST position (user wish);
         # same icon, tooltip and handler as before.
         self._btn_open = Gtk.Button.new_from_icon_name(
@@ -697,6 +697,9 @@ class PreviewToolbarMixin:
             self._panel_width = value
             self._config_save()
             self._apply_panel_width_live()
+            # F96: the configured width moved – the stateful
+            # header arrow may flip (panel mixin shares self).
+            self._update_maxw_button()
         except Exception as e:
             dbg("toolbar/_on_start_width_changed: suppressed: %s" % e)
 
@@ -721,6 +724,8 @@ class PreviewToolbarMixin:
             self._conf_preview_max_width = value
             self._config_save()
             self._apply_max_width()
+            # F96: refresh the stateful header arrow.
+            self._update_maxw_button()
         except Exception as e:
             dbg("toolbar/_on_max_width_changed: suppressed: %s" % e)
 
@@ -1025,7 +1030,7 @@ class PreviewToolbarMixin:
             self._btn_archive.hide()
 
 
-PREVIEWER_VERSION = "1.23.0"
+PREVIEWER_VERSION = "1.24.0"
 dbg("previewer_toolbar %s loaded (F29: action bar, settings dialog, "
     "Ctrl+Alt+P shortcut as its own mixin)"
     % PREVIEWER_VERSION)
