@@ -9,6 +9,16 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.24.1\] – 2026-11-29
+
+### Fixed
+
+- B36 (deploy feedback): the header arrows were not displayed reliably – after setting a maximum width (or any state flip) the button(s) went EMPTY. Cause: `_update_maxw_button` replaced the button image with a freshly created `Gtk.Image` on every update; a new child widget inside an already-shown button stays hidden (visibility flag false) until it is shown explicitly. Fix: the button now owns ONE persistent `Gtk.Image`; the update only swaps the icon via `set_from_icon_name` – no widget replacement, no hidden children.
+
+### Added
+
+- F97 (user wish): the right-hand reset arrow is back. It sticks to the RIGHT end of the header and returns the preview column to the configured width with one click (former F63 button, unchanged icon chain and tooltip). The stateful arrow at the left end keeps its behaviour: collapsed it points LEFT and snaps to the maximum width, expanded it points RIGHT and returns the column to the configured size. No new msgids (225/225).
+
 ## \[1.24.0\] – 2026-11-29
 
 ### Changed
