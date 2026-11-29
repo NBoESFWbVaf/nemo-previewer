@@ -2573,7 +2573,7 @@ K12 (0.60.1): the idler behind _apply_pdf_scale – scales the pages in _pdf_src
 - **Reason:** F92 – the mode decision behind the dark-mode fallback for document pages.
 
 ```text
-F92 (1.21.0, user wish): reads the mode from _conf_doc_invert (panel config key doc_invert, default "auto" via getattr fallback). "always" returns True, "never" False; "auto" reads the theme text color (style context, state NORMAL) and returns True when its luminance 0.299r + 0.587g + 0.114b is below 0.5 – the same idea as the panel background fallback. On any style-context error it logs via dbg and returns False (fail-safe: never invert unexpectedly).
+F92 (1.21.0, user wish): reads the mode from _conf_doc_invert (panel config key doc_invert, default "auto" via getattr fallback). "always" returns True, "never" False. B34 (1.21.1, user feedback: the first Auto read the theme TEXT color luminance and therefore ran the logic backwards - light text in a dark theme read as "not dark"): the Auto decision now uses three robust signals in order - (1) the Gtk.Settings flag gtk-application-prefer-dark-theme, (2) a "dark" substring in the gtk-theme-name (case-insensitive, covers Mint-Y-Dark/WhiteSur-dark), (3) as last resort the luminance 0.299r + 0.587g + 0.114b of the widget's resolved BACKGROUND color < 0.5. On any error it logs via dbg and returns False (fail-safe: never invert unexpectedly).
 ```
 
 ### DOC-INVERT-2 – Docstring: \_invert\_pixbuf (F92)
@@ -2583,7 +2583,7 @@ F92 (1.21.0, user wish): reads the mode from _conf_doc_invert (panel config key 
 - **Reason:** F92 – the inversion itself: one white DIFFERENCE paint at cairo speed.
 
 ```text
-F92 (1.21.0, user wish): draws the source pixbuf into a fresh ARGB32 cairo surface, then paints white (1.0, 1.0, 1.0) with cairo.Operator.DIFFERENCE over it – this inverts every channel in one composited pass instead of a per-pixel Python loop, fast enough for full PDF pages. Returns the inverted pixbuf (Gdk.pixbuf_get_from_surface); on any error it logs via dbg and returns the original pixbuf unchanged (fail-safe). Used by the PDF page path and the office thumbnail path alike; the print paths never invert (they render via page.render_for_printing).
+F92 (1.21.0, user wish): draws the source pixbuf into a fresh ARGB32 cairo surface, then paints white (1.0, 1.0, 1.0) with cairo.Operator.DIFFERENCE over it – this inverts every channel in one composited pass instead of a per-pixel Python loop, fast enough for full PDF pages. B35 (1.21.1, user wish "can a dark gray be used instead of deep black"): after the inversion it paints 12 % white over the surface (cairo OVER) – pure black lifts to a dark gray (~31/255) so inverted pages match the dark theme instead of piercing it with rgb(0,0,0); bright content stays bright, no config change. Returns the inverted pixbuf (Gdk.pixbuf_get_from_surface); on any error it logs via dbg and returns the original pixbuf unchanged (fail-safe). Used by the PDF page path and the office thumbnail path alike; the print paths never invert (they render via page.render_for_printing).
 ```
 
 ### DOC-INVERT-3 – Docstring: \_pixbuf\_mean\_luma (F92)
