@@ -1458,7 +1458,17 @@ Section "Documents" (F12 part 3, 0.27.0): PDF/Office page limit with maximum val
 - **Reason:** Fonts section: waterfall sample text (F12, 0.34.0).
 
 ```text
-Section "Fonts" (F12, 0.34.0): waterfall sample text – applies live to the font currently displayed (→ REF TXT-FONT-2).
+Section "Fonts" (F12, 0.34.0): waterfall sample text – applies live to the font currently displayed (→ REF TXT-FONT-2). Since 1.20.0 the frame carries no border width of its own – the 8 px padding sits on the inner box (→ REF TB-FRAME-1), so the section aligns flush with the other sections.
+```
+
+### TB-FRAME-1 – Docstring: \_settings\_frame
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._settings\_frame` (method)
+- **Reason:** F91 – user wish for bold fieldset labels plus the B33 finding that the Fonts and Archive frames were indented and unpadded.
+
+```text
+Settings fieldsets (F91, 1.20.0): _settings_frame(title) builds every settings Gtk.Frame – the label widget gets bold markup (<b>…</b>, the translated title escaped via GLib.markup_escape_text) and the 8 px padding always lives on the inner box, never on the frame itself; the Fonts and Archive frames used to carry set_border_width(8) on the frame (8 px indent against the other sections) with an unpadded inner box – fixed in 1.20.0, all five sections (General, Text files, Documents, Fonts, Archive) go through the helper.
 ```
 
 ### TB-DOC-8 – Docstring: \_on\_folder\_contents\_toggled
@@ -1659,7 +1669,7 @@ F81 (1.10.0, user wish "archive button; settings let the user pick a directory b
 - **Reason:** Archive section: archive folder chooser (F81, 1.10.0).
 
 ```text
-Section "Archive" (F81, 1.10.0): a folder chooser (Gtk.FileChooserButton, SELECT_FOLDER) bound to _conf_archive_dir – it shows the current folder when that path exists and saves immediately via _on_archive_dir_set (file-set signal); the config key is previewer/archive_dir.
+Section "Archive" (F81, 1.10.0): a folder chooser (Gtk.FileChooserButton, SELECT_FOLDER) bound to _conf_archive_dir – it shows the current folder when that path exists and saves immediately via _on_archive_dir_set (file-set signal); the config key is previewer/archive_dir. Since 1.20.0 the frame carries no border width of its own – the 8 px padding sits on the inner box (→ REF TB-FRAME-1), so the section aligns flush with the other sections.
 ```
 
 ---
