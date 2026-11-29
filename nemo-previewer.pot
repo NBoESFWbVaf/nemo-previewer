@@ -6,7 +6,7 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: nemo-previewer 1.22.0\n"
+"Project-Id-Version: nemo-previewer 1.23.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-07 12:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
@@ -356,6 +356,9 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
+msgid "Largest allowed width of the preview column – the divider cannot drag it wider; 0 means no limit. The arrow button in the header jumps to this width."
+msgstr ""
+
 msgid "Length"
 msgstr ""
 
@@ -390,6 +393,9 @@ msgid "Make the file executable"
 msgstr ""
 
 msgid "Maximum number of pages"
+msgstr ""
+
+msgid "Maximum preview width (px)"
 msgstr ""
 
 msgid ""
@@ -592,6 +598,9 @@ msgid "Seek position"
 msgstr ""
 
 msgid "Select a file\nto see a preview."
+msgstr ""
+
+msgid "Set the column to the maximum width"
 msgstr ""
 
 msgid "Settings"
