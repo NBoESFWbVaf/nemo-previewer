@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_render_docs.py – Version 1.21.0
+previewer_render_docs.py – Version 1.21.1
 
 Document renderers: PDF as scrollable pages, office documents
 via LibreOffice background conversion with caching.
@@ -214,18 +214,31 @@ class DocsRendererMixin:
 
     # → REF DOC-INVERT-1
     def _doc_invert_wanted(self):
-        # F92: dark-mode mode switch for PDF/Office pages - "auto"
-        # follows the theme luminance (same idea as the panel
-        # background fallback), "always"/"never" are explicit.
+        # F92/B34: dark-mode mode switch for PDF/Office pages - "auto"
+        # follows the theme (prefer-dark flag, theme name, background
+        # luminance), "always"/"never" are explicit.
         mode = getattr(self, "_conf_doc_invert", "auto")
         if mode == "always":
             return True
         if mode == "never":
             return False
         try:
-            c = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-            lum = 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue
-            return lum < 0.5
+            s = Gtk.Settings.get_default()
+            if s.get_property("gtk-application-prefer-dark-theme"):
+                return True
+            try:
+                name = s.get_property("gtk-theme-name") or ""
+                if "dark" in name.lower():
+                    return True
+            except Exception:
+                pass
+            c = self.get_style_context().get_background_color(
+                Gtk.StateFlags.NORMAL)
+            if c is not None and (c.alpha or 0.0) > 0.0:
+                lum = (0.299 * c.red + 0.587 * c.green
+                       + 0.114 * c.blue)
+                return lum < 0.5
+            return False
         except Exception as e:
             dbg("docs/_doc_invert_wanted: suppressed: %s" % e)
             return False
@@ -242,6 +255,12 @@ class DocsRendererMixin:
             cr.paint()
             cr.set_operator(cairo.Operator.DIFFERENCE)
             cr.set_source_rgb(1.0, 1.0, 1.0)
+            cr.paint()
+            # B35: lift absolute black to a dark gray (12 % white
+            # over the inverted surface) - inverted pages should not
+            # glare with pure black in a dark theme.
+            cr.set_operator(cairo.Operator.OVER)
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12)
             cr.paint()
             out = Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
             return out if out is not None else pb
@@ -906,7 +925,7 @@ class DocsRendererMixin:
         page.render_for_printing(cr)
 
 
-PREVIEWER_VERSION = "1.21.0"
+PREVIEWER_VERSION = "1.21.1"
 dbg("previewer_render_docs %s loaded (F31: PDF/office renderer; "
     "page caps and LibreOffice cache stay)"
     % PREVIEWER_VERSION)
