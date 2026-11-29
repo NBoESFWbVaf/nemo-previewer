@@ -9,6 +9,16 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.20.0\] – 2026-11-29
+
+### Added
+
+- F91 (user wish): the labels of the settings sections are bold now. A new helper `_settings_frame` builds every settings frame: it wraps the translated section title in bold markup (escaped via GLib.markup_escape_text) and is used by all five sections (General, Text files, Documents, Fonts, Archive).
+
+### Fixed
+
+- B33 (deploy finding, 1.19.4): in the secondary column the "Fonts" and "Archive" fieldsets were indented against the other sections and their content had no padding. Both frames carried the 8 px border width on the frame itself instead of on the inner box – the padding now sits on the inner box like in the other sections, so all sections align flush and their content keeps the same distance to the frame edge.
+
 ## \[1.19.4\] – 2026-11-13
 
 ### Added
