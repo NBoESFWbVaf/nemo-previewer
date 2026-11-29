@@ -9,6 +9,12 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.24.0\] – 2026-11-29
+
+### Changed
+
+- F96 (user wish): the two arrow buttons in the panel header are merged into ONE stateful button at the left end. Collapsed (the preview column is at or below its configured width) the arrow points LEFT and a click snaps the column to the configured maximum width (0 = no maximum, then no-op) – the former F95 behaviour. Expanded (the column is wider than configured) the arrow points RIGHT and a click resets the column to the configured width – the former F63 behaviour. The separate reset-width button at the right end of the header is removed. Icon and tooltip follow the live state (updated on every allocation, after clicks and from the width settings handlers). No new msgids (225/225) – both tooltips already existed.
+
 ## \[1.23.0\] – 2026-11-29
 
 ### Added
