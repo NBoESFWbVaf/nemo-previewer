@@ -1445,10 +1445,10 @@ Section "Text files" (F24, 0.16.0): line numbers and syntax highlighting – app
 
 - **Module:** previewer\_toolbar.py
 - **Location:** `PreviewToolbarMixin._settings\_frame\_docs` (method)
-- **Reason:** Documents section: PDF/Office page limit with maximum value (F12 part 3).
+- **Reason:** Documents section: PDF/Office page limit with maximum value (F12 part 3) and the dark-mode mode for documents (F92).
 
 ```text
-Section "Documents" (F12 part 3, 0.27.0): PDF/Office page limit with maximum value – applies live and is saved immediately.
+Section "Documents" (F12 part 3, 0.27.0): PDF/Office page limit with maximum value – applies live and is saved immediately. F92 (1.21.0): second row – the "Dark mode for documents" combo (auto/always/never, default auto from the config key doc_invert); a change persists immediately and re-renders the document preview (→ REF TB-DOC-24).
 ```
 
 ### TB-DOC-7 – Docstring: \_settings\_frame\_fonts
@@ -1529,6 +1529,16 @@ F12 part 3 (0.27.0): document page limit on/off – save immediately and apply l
 
 ```text
 F12 part 3 (0.27.0): maximum page count (1–999) – save immediately and apply live, like the line-number toggle.
+```
+
+### TB-DOC-24 – Docstring: \_on\_doc\_invert\_changed (F92)
+
+- **Module:** previewer\_toolbar.py
+- **Location:** `PreviewToolbarMixin._on\_doc\_invert\_changed` (method)
+- **Reason:** F92 – the dark-mode mode for documents: validates, persists and re-renders.
+
+```text
+F92 (1.21.0, user wish): the changed handler of the "Dark mode for documents" combo in the Documents section – it accepts only auto/always/never (anything else is ignored), stores the value on the toolbar (the panel reads it from the config), persists immediately via _config_save() and calls _rerender_docs(), so an open PDF/Office preview switches on the spot.
 ```
 
 ### TB-DOC-14 – Docstring: \_rerender\_docs
@@ -2554,6 +2564,36 @@ Conversion finished: cache the result, refresh the preview.
 
 ```text
 K12 (0.60.1): the idler behind _apply_pdf_scale – scales the pages in _pdf_src/_pdf_imgs in packets of 4 per idle cycle to the passed target width, so a column drag never starves the main loop. Stale passes end silently: a newer resize bumps _pdf_scale_gen, a torn-down preview nulls _pdf_box (both checked first). Pages arriving from the R2 feed chain meanwhile are already scaled by _pdf_idle_step and get re-scaled at most once – harmless. K14 (0.65.8, deploy feedback): visible-first – each cycle first scales ALL pages inside the viewport (_pdf_visible_range reads the vertical adjustment of _pdf_scroll and checks the page allocations against top/bottom, so the column fits immediately after a width jump like the reset button), then at most 4 off-screen pages; re-arm only while _pdf_scaled still holds a mismatching width. The scroll hook _on_pdf_scrolled scales newly visible pages on the spot, so the background pass is never felt. K15 (0.65.9, deploy feedback, reset round 2): the pass showed no visible effect after the reset jump, so it now only tops up what _apply_pdf_scale already scaled synchronously (first 6 pages + visible on jumps >= 40 px) – and every cycle leaves dbg breadcrumbs: stale exits log the generation numbers and whether _pdf_box is gone, normal cycles log the scaled page count and the visible range (lo/hi). If a future log shows the pass going stale right after the reset, those numbers identify the invisible gen bumper. K16 (0.65.10): the scroll hook logs a line only when it actually scales (`docs/_on_pdf_scrolled: N page(s) -> W px`) – in a healthy run after a reset neither that line nor any pass line should appear, which separates a pure repaint problem from a scaling problem in one glance. K17 (0.65.11): the hook now logs EVERY scroll event (position, computed page, scaled count, target width) – after a healthy reset it reports `scaled 0` because the view is correct before any scrolling.
+```
+
+### DOC-INVERT-1 – Docstring: \_doc\_invert\_wanted (F92)
+
+- **Module:** previewer\_render\_docs.py
+- **Location:** `DocsRendererMixin._doc\_invert\_wanted` (method)
+- **Reason:** F92 – the mode decision behind the dark-mode fallback for document pages.
+
+```text
+F92 (1.21.0, user wish): reads the mode from _conf_doc_invert (panel config key doc_invert, default "auto" via getattr fallback). "always" returns True, "never" False; "auto" reads the theme text color (style context, state NORMAL) and returns True when its luminance 0.299r + 0.587g + 0.114b is below 0.5 – the same idea as the panel background fallback. On any style-context error it logs via dbg and returns False (fail-safe: never invert unexpectedly).
+```
+
+### DOC-INVERT-2 – Docstring: \_invert\_pixbuf (F92)
+
+- **Module:** previewer\_render\_docs.py
+- **Location:** `DocsRendererMixin._invert\_pixbuf` (method)
+- **Reason:** F92 – the inversion itself: one white DIFFERENCE paint at cairo speed.
+
+```text
+F92 (1.21.0, user wish): draws the source pixbuf into a fresh ARGB32 cairo surface, then paints white (1.0, 1.0, 1.0) with cairo.Operator.DIFFERENCE over it – this inverts every channel in one composited pass instead of a per-pixel Python loop, fast enough for full PDF pages. Returns the inverted pixbuf (Gdk.pixbuf_get_from_surface); on any error it logs via dbg and returns the original pixbuf unchanged (fail-safe). Used by the PDF page path and the office thumbnail path alike; the print paths never invert (they render via page.render_for_printing).
+```
+
+### DOC-INVERT-3 – Docstring: \_pixbuf\_mean\_luma (F92)
+
+- **Module:** previewer\_render\_docs.py
+- **Location:** `DocsRendererMixin._pixbuf\_mean\_luma` (method)
+- **Reason:** F92 – the smart-skip probe: mean luminance of a page.
+
+```text
+F92 (1.21.0, user wish): downsamples the pixbuf to at most 32x32 (scale_simple, BILINEAR) and averages the Rec.601 luminance 0.299r + 0.587g + 0.114b over every pixel (rowstride/n_channels aware), returning 0-255. The smart skip inverts a page only when the mean is >= 90.0 – dark slides, album covers and scans stay untouched even in a dark theme. On any error it logs via dbg and returns 255.0 (treated as "light", i.e. invertible).
 ```
 
 ### DOC-PRINT-1 – Print machinery for office documents (F77, F80 PDF direct print)
