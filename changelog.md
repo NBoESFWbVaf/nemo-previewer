@@ -9,6 +9,18 @@ All notable changes to the Nemo Previewer are documented in this file. Format: [
 - Repo cleanup (user decision): the flat module copies in the repository root are gone – the seven `previewer_*.py` modules, `REFERENCE.md` and `po/de.po` live only in the subfolder `nemo-previewer-modules/`, as in the 1.0.0 release tree. The root keeps the entry point `previewer.py`, the docs and the pot file. The INSTALL copy steps now source the modules and the translation catalog from the subfolder (they had referenced root paths that the 1.0.0 tree no longer had). No code change, no version bump – the deployment layout is untouched.
 - Repo cleanup (user decision, follow-up): the two unused duplicate copies `previewer_render_select.py` and `previewer_render_util.py` in `nemo-previewer-modules/` are gone. They were byte-identical leftovers of the module-split era, imported by nothing (the code imports `previewer_select` and `previewer_util`); both were verified byte-identical to the current 1.19.3 modules immediately before deletion, so nothing newer was lost. The real modules are untouched. No code change, no version bump – the deployment layout is untouched.
 
+## \[1.22.0\] – 2026-11-29
+
+### Added
+
+- F93 (user wish): two run buttons for executable files in the bottom toolbar. While the previewed file is executable (ELF or shebang script with an execute bit, single selection), the toolbar shows "Run in a terminal window (stays open after exit)" and "Run the program"; a file that is not executable keeps them hidden, and the F74 file monitor flips them live the moment the executable bit changes – the buttons appear as soon as the file is made executable and disappear when the bit is removed. The terminal button starts the program through the first terminal emulator found (x-terminal-emulator, gnome-terminal, mate-terminal, xfce4-terminal, konsole, xterm, tilix, via shutil.which) inside a bash that changes into the file's folder; a trailing "read" keeps the window open after the program exits (the window never closes by itself) and the exit status is echoed. The run button starts the program directly (bash cd+exec, detached, no terminal). Both use the file's folder as working directory.
+
+### Changed
+
+- The "Open with the default application" button moved from the panel header into the bottom toolbar – leftmost position, same icon, tooltip and behavior.
+
+Two new msgids (222/222).
+
 ## \[1.21.1\] – 2026-11-29
 
 ### Fixed
