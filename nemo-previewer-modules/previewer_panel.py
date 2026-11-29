@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_panel.py – Version 1.24.0
+previewer_panel.py – Version 1.24.1
 
 Panel core: file-type dispatch, preview widgets and configuration;
 inherits the toolbar and renderer mixins and paints the panel
@@ -371,14 +371,20 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # snaps the column to the configured maximum width
         # (0 = no maximum, then no-op); expanded (column wider
         # than configured) it shows a RIGHT arrow and a click
-        # resets the column to the configured width (the former
-        # F63 button, now removed). Icon and tooltip follow the
-        # live state (→ REF PAN-MAXW-3).
-        btn_maxw = Gtk.Button.new_from_icon_name(
+        # resets the column to the configured width. Icon and
+        # tooltip follow the live state (→ REF PAN-MAXW-3).
+        # B36: ONE persistent Gtk.Image is kept and only its icon
+        # is swapped (set_from_icon_name) – replacing the image
+        # widget via set_image() left each fresh child HIDDEN
+        # (visibility flag false) inside the already-shown
+        # button: empty buttons after the first state flip.
+        btn_maxw = Gtk.Button()
+        self._btn_maxw = btn_maxw
+        self._btn_maxw_img = Gtk.Image.new_from_icon_name(
             pick_icon(("go-previous-symbolic", "go-previous"),
                       "go-previous"),
             Gtk.IconSize.BUTTON)
-        self._btn_maxw = btn_maxw
+        btn_maxw.set_image(self._btn_maxw_img)
         btn_maxw.set_tooltip_text(
             _("Set the column to the maximum width"))
         btn_maxw.set_relief(Gtk.ReliefStyle.NONE)
@@ -404,14 +410,23 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # the method falls back to the collapsed LEFT arrow).
         self._update_maxw_button()
 
-        # The open button moved to the bottom toolbar (1.24.0, F93:
+        # The open button moved to the bottom toolbar (1.24.1, F93:
         # leftmost position there). The hide button stays in Nemo's
         # title bar as the preview toggle (→ REF ENT-TOGGLE-1).
-        # F96: the separate reset-width button (former F63, right
-        # header end) is GONE – the stateful arrow button shows a
-        # RIGHT arrow while the column is expanded and resets the
-        # column to the configured width on click (→ REF
-        # PAN-MAXW-2).
+        # F97 (user wish): the right-hand reset button (former F63)
+        # is BACK – one click returns the column to the configured
+        # width, alongside the stateful arrow (→ REF PAN-MAXW-2/3).
+        btn_width = Gtk.Button.new_from_icon_name(
+            pick_icon(("sidebar-collapse-right-symbolic",
+                       "arrow-right-symbolic", "go-next-symbolic",
+                       "arrow-right"),
+                      "go-next"),
+            Gtk.IconSize.BUTTON)
+        btn_width.set_tooltip_text(
+            _("Reset preview column to configured width"))
+        btn_width.set_relief(Gtk.ReliefStyle.NONE)
+        btn_width.connect("clicked", self._on_reset_width_clicked)
+        header.pack_end(btn_width, False, False, 0)
 
         self.pack_start(header, False, False, 0)
         self._separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
@@ -2102,9 +2117,13 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # click resets to the configured width). Called on every
         # content allocation, after the click handlers and from
         # the width settings handlers.
+        # B36: only the icon of the persistent image is swapped
+        # (set_from_icon_name) – never a new image widget, whose
+        # fresh child would stay hidden in the shown button.
         try:
+            img = getattr(self, "_btn_maxw_img", None)
             btn = getattr(self, "_btn_maxw", None)
-            if btn is None:
+            if img is None or btn is None:
                 return
             cur = 0
             parent = self._host_paned()
@@ -2112,18 +2131,18 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                 cur = (parent.get_allocated_width()
                        - parent.get_position())
             if cur > int(self._panel_width):
-                btn.set_image(Gtk.Image.new_from_icon_name(
+                img.set_from_icon_name(
                     pick_icon(("go-next-symbolic", "go-next"),
                               "go-next"),
-                    Gtk.IconSize.BUTTON))
+                    Gtk.IconSize.BUTTON)
                 btn.set_tooltip_text(
                     _("Reset preview column to configured width"))
             else:
-                btn.set_image(Gtk.Image.new_from_icon_name(
+                img.set_from_icon_name(
                     pick_icon(("go-previous-symbolic",
                                "go-previous"),
                               "go-previous"),
-                    Gtk.IconSize.BUTTON))
+                    Gtk.IconSize.BUTTON)
                 btn.set_tooltip_text(
                     _("Set the column to the maximum width"))
         except Exception as e:
@@ -2187,7 +2206,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/_update_rec_dot: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.24.0"
+PREVIEWER_VERSION = "1.24.1"
 dbg("previewer_panel %s loaded (F28/F29/F31 core: dispatch, helpers, "
     "config; renderers and toolbar as mixins)"
     % PREVIEWER_VERSION)
