@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_render_docs.py – Version 1.20.0
+previewer_render_docs.py – Version 1.21.0
 
 Document renderers: PDF as scrollable pages, office documents
 via LibreOffice background conversion with caching.
@@ -202,7 +202,78 @@ class DocsRendererMixin:
         cr.paint()
         cr.scale(scale, scale)
         page.render(cr)
-        return Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+        pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+        # F92: dark-mode fallback (→ REF DOC-INVERT-1) - invert light
+        # pages when the mode asks; the smart skip leaves already
+        # dark pages untouched. The print never inverts (it renders
+        # via page.render_for_printing).
+        if (pb is not None and self._doc_invert_wanted()
+                and self._pixbuf_mean_luma(pb) >= 90.0):
+            pb = self._invert_pixbuf(pb)
+        return pb
+
+    # → REF DOC-INVERT-1
+    def _doc_invert_wanted(self):
+        # F92: dark-mode mode switch for PDF/Office pages - "auto"
+        # follows the theme luminance (same idea as the panel
+        # background fallback), "always"/"never" are explicit.
+        mode = getattr(self, "_conf_doc_invert", "auto")
+        if mode == "always":
+            return True
+        if mode == "never":
+            return False
+        try:
+            c = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            lum = 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue
+            return lum < 0.5
+        except Exception as e:
+            dbg("docs/_doc_invert_wanted: suppressed: %s" % e)
+            return False
+
+    # → REF DOC-INVERT-2
+    def _invert_pixbuf(self, pb):
+        # F92: invert a pixbuf at cairo speed (one white DIFFERENCE
+        # paint) - used for PDF pages and office thumbnails alike.
+        try:
+            w, h = pb.get_width(), pb.get_height()
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+            cr = cairo.Context(surf)
+            Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+            cr.paint()
+            cr.set_operator(cairo.Operator.DIFFERENCE)
+            cr.set_source_rgb(1.0, 1.0, 1.0)
+            cr.paint()
+            out = Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h)
+            return out if out is not None else pb
+        except Exception as e:
+            dbg("docs/_invert_pixbuf: suppressed: %s" % e)
+            return pb
+
+    # → REF DOC-INVERT-3
+    def _pixbuf_mean_luma(self, pb):
+        # F92: mean luminance 0-255 of a downsampled copy - the
+        # cheap probe behind the smart skip (dark pages stay dark).
+        try:
+            small = pb
+            if pb.get_width() > 32 or pb.get_height() > 32:
+                small = pb.scale_simple(32, 32,
+                                        GdkPixbuf.InterpType.BILINEAR)
+            data = small.get_pixels()
+            stride = small.get_rowstride()
+            nch = small.get_n_channels()
+            w, h = small.get_width(), small.get_height()
+            total, count = 0.0, 0
+            for y in range(h):
+                row = y * stride
+                for x in range(w):
+                    o = row + x * nch
+                    total += (0.299 * data[o] + 0.587 * data[o + 1]
+                              + 0.114 * data[o + 2])
+                    count += 1
+            return total / max(count, 1)
+        except Exception as e:
+            dbg("docs/_pixbuf_mean_luma: suppressed: %s" % e)
+            return 255.0
 
     # → REF DOC-DOC-6
     def _pdf_page_cap(self):
@@ -521,6 +592,11 @@ class DocsRendererMixin:
                 # 0.9.2: guarded loader with a decode cap.
                 pb = _pixbuf_from_bytes(thumb)
                 if pb is not None:
+                    # F92: same dark-mode fallback as the PDF route
+                    # (→ REF DOC-INVERT-1) - invert light thumbnails.
+                    if (self._doc_invert_wanted()
+                            and self._pixbuf_mean_luma(pb) >= 90.0):
+                        pb = self._invert_pixbuf(pb)
                     # → REF DOC-UPSCALE-1
                     scroll = self._scaled_image(pb, 1600, upscale=True,
                                                 keep_height=True,
@@ -830,7 +906,7 @@ class DocsRendererMixin:
         page.render_for_printing(cr)
 
 
-PREVIEWER_VERSION = "1.20.0"
+PREVIEWER_VERSION = "1.21.0"
 dbg("previewer_render_docs %s loaded (F31: PDF/office renderer; "
     "page caps and LibreOffice cache stay)"
     % PREVIEWER_VERSION)
