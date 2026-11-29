@@ -4,7 +4,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: nemo-previewer 1.21.1\n"
+"Project-Id-Version: nemo-previewer 1.22.0\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-07 12:00+0000\n"
 "PO-Revision-Date: 2026-11-07 12:00+0000\n"
@@ -626,6 +626,12 @@ msgstr "RPM-Header größer als der Lesepuffer"
 
 msgid "RPM header magic missing at offset %d"
 msgstr "RPM-Header-Magic fehlt an Offset %d"
+
+msgid "Run in a terminal window (stays open after exit)"
+msgstr "In einem Terminalfenster ausführen (bleibt nach dem Ende offen)"
+
+msgid "Run the program"
+msgstr "Programm starten"
 
 msgid "Section"
 msgstr "Sektion"
