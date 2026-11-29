@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 nemo-previewer
-previewer_panel.py – Version 1.20.0
+previewer_panel.py – Version 1.21.0
 
 Panel core: file-type dispatch, preview widgets and configuration;
 inherits the toolbar and renderer mixins and paints the panel
@@ -293,6 +293,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
         # previews or show all; default matches the old hard cap.
         self._conf_doc_page_limit = True
         self._conf_doc_max_pages = 20
+        # F92: dark-mode mode for PDF/Office pages - "auto" follows
+        # the theme ("always"/"never" are explicit).
+        self._conf_doc_invert = "auto"
         # F65: debug logging – default off; mirrors dbg lines into
         # the log file under XDG_STATE_HOME.
         self._conf_debug_log = False
@@ -1881,6 +1884,13 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                     self._conf_doc_max_pages = int(p)
             except Exception as e:
                 dbg("panel/_config_load: suppressed: %s" % e)
+            # F92: dark-mode mode for PDF/Office pages.
+            try:
+                t = kf.get_string("previewer", "doc_invert")
+                if t in ("auto", "always", "never"):
+                    self._conf_doc_invert = t
+            except Exception as e:
+                dbg("panel/_config_load: suppressed: %s" % e)
             # F87: print margins (mm, 3-50) for the text print paths.
             try:
                 m = kf.get_integer("previewer", "print_margin_mm")
@@ -1965,6 +1975,9 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
                            self._conf_doc_page_limit)
             kf.set_integer("previewer", "doc_max_pages",
                            int(self._conf_doc_max_pages))
+            # F92: persist the dark-mode mode for PDF/Office pages.
+            kf.set_string("previewer", "doc_invert",
+                          self._conf_doc_invert)
             kf.set_integer("previewer", "panel_width",
                            int(self._panel_width))
             # F87/F89: persist the print margins and the renderer
@@ -2050,7 +2063,7 @@ class PreviewPanel(PreviewToolbarMixin, MediaRendererMixin, DocsRendererMixin,
             dbg("panel/_update_rec_dot: suppressed: %s" % e)
 
 
-PREVIEWER_VERSION = "1.20.0"
+PREVIEWER_VERSION = "1.21.0"
 dbg("previewer_panel %s loaded (F28/F29/F31 core: dispatch, helpers, "
     "config; renderers and toolbar as mixins)"
     % PREVIEWER_VERSION)
